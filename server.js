@@ -57,15 +57,39 @@ app.get("/api/protected-test", requireAuth, (req, res) => {
     });
 });
 
+
+ // check whether the user is currently logged in
+app.get("/api/auth/session", (req, res) => {
+    // return the current user if a session exists
+    if (req.session && req.session.user) {
+        return res.json({
+            loggedIn: true,
+            user: req.session.user
+        });
+    }
+
+    // return logged out status if no session exists
+    res.json({
+        loggedIn: false,
+        user: null
+    });
+});
+
+
 // User profile routes
 app.use("/api/users", userRoutes);
 
 // Recipe management routes
 app.use("/api/recipes", recipeRoutes);
 
-// Basic homepage route
+// serve the frontend files
+app.use(express.static("public"));
+app.use(express.static("css"));
+app.use(express.static("js"));
+
+// serve the recipe homepage
 app.get("/", (req, res) => {
-    res.send("Recipe Sharing Platform API is running!");
+    res.sendFile(__dirname + "/public/index.html");
 });
 
 // Health check endpoint

@@ -4,26 +4,113 @@
     <!-- set character encoding and viewport for responsive design -->
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
     <!-- page title -->
     <title>Food Recipe Tracker</title>
-    <!-- link to Bootstrap CSS for styling -->
+
+    <!-- prevent missing favicon error -->
+    <link rel="icon" href="data:,">
+
+    <!-- link to bootstrap css for styling -->
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+
     <!-- link to custom stylesheet -->
     <link rel="stylesheet" href="style.css">
 </head>
 <body>
-    <!-- main container with some margin on top -->
+    <!-- main container -->
     <div class="container mt-5">
         <h1 class="text-center">Food Recipe Tracker</h1>
-       <!-- Search, Filter, and Sort Section -->
+
+
+        <!-- user authentication section -->
+        <div class="card mb-4">
+            <div class="card-body">
+
+                <!-- display the current login status -->
+                <div id="userStatus" style="display: none;">
+                    <span id="welcomeMessage"></span>
+                    <button id="logoutBtn" type="button" class="btn btn-danger btn-sm ms-2">
+                        Log Out
+                    </button>
+                </div>
+
+                <!-- login and registration forms -->
+                <div id="authSection">
+
+                    <h4 id="authTitle">Log In</h4>
+
+                    <!-- login form -->
+                    <form id="loginForm">
+                        <div class="mb-3">
+                            <label for="loginEmail" class="form-label">Email</label>
+                            <input type="email" id="loginEmail" class="form-control" required>
+                        </div>
+
+                        <div class="mb-3">
+                            <label for="loginPassword" class="form-label">Password</label>
+                            <input type="password" id="loginPassword" class="form-control" required>
+                        </div>
+
+                        <button type="submit" class="btn btn-primary">Log In</button>
+
+                        <button type="button" id="showSignupBtn" class="btn btn-link">
+                            Create an Account
+                        </button>
+                    </form>
+
+                    <!-- registration form -->
+                    <form id="signupForm" style="display: none;">
+                        <div class="mb-3">
+                            <label for="signupUsername" class="form-label">Username</label>
+                            <input type="text" id="signupUsername" class="form-control" maxlength="50" required>
+                        </div>
+
+                        <div class="mb-3">
+                            <label for="signupEmail" class="form-label">Email</label>
+                            <input type="email" id="signupEmail" class="form-control" maxlength="255" required>
+                        </div>
+
+                        <div class="mb-3">
+                            <label for="signupPassword" class="form-label">Password</label>
+                            <input type="password" id="signupPassword" class="form-control" minlength="8" required>
+                        </div>
+
+                        <button type="submit" class="btn btn-success">Sign Up</button>
+
+                        <button type="button" id="showLoginBtn" class="btn btn-link">
+                            Already have an account? Log In
+                        </button>
+                    </form>
+
+                    <p id="authMessage" class="mt-3" role="status"></p>
+                </div>
+            </div>
+        </div>
+
+
+        <!-- login form shown when logged out -->
+        <form id="loginForm" class="d-flex gap-2 mb-3">
+            <input type="email" id="loginEmail" class="form-control" placeholder="Email" required>
+            <input type="password" id="loginPassword" class="form-control" placeholder="Password" required>
+            <button type="submit" class="btn btn-success">Login</button>
+        </form>
+
+        <!-- logged in user and logout button -->
+        <div id="loggedInBar" class="mb-3 d-none">
+            Logged in as <strong id="loggedInUser"></strong>
+            <button type="button" id="logoutBtn" class="btn btn-outline-secondary btn-sm ms-2">Logout</button>
+        </div>
+
+        <!-- search filter and sort section -->
         <div class="row mb-3">
             <div class="col-md-4">
                 <input type="text" id="searchBar" class="form-control" placeholder="Search Recipes...">
             </div>
+
             <div class="col-md-4">
                 <select id="categoryFilter" class="form-select">
                     <option value="">All Categories</option>
-                    <!-- Predefined categories in the dropdown -->
                     <option value="Breakfast">Breakfast</option>
                     <option value="Lunch">Lunch</option>
                     <option value="Dinner">Dinner</option>
@@ -32,6 +119,7 @@
                     <option value="Low-Carb">Low-Carb</option>
                 </select>
             </div>
+
             <div class="col-md-4 text-end">
                 <select id="sortCriteria" class="form-select">
                     <option value="time">Sort by Cooking Time</option>
@@ -40,11 +128,13 @@
                 </select>
             </div>
         </div>
-        <!-- Dashboard -->
+
+        <!-- dashboard -->
         <div class="dashboard">
             <h2>Recipe Dashboard</h2>
+
             <div class="row">
-                <!-- Total Recipes -->
+                <!-- total recipes -->
                 <div class="col-md-3">
                     <div class="card text-white bg-primary">
                         <div class="card-body">
@@ -54,7 +144,7 @@
                     </div>
                 </div>
 
-                <!-- Favorited Recipes -->
+                <!-- favorited recipes -->
                 <div class="col-md-3">
                     <div class="card text-white bg-info">
                         <div class="card-body">
@@ -64,7 +154,7 @@
                     </div>
                 </div>
 
-                <!-- Recently Added Recipes -->
+                <!-- recently added recipes -->
                 <div class="col-md-3">
                     <div class="card text-white bg-warning">
                         <div class="card-body">
@@ -76,31 +166,34 @@
             </div>
         </div>
 
-
         <!-- recipe form -->
         <div class="card mt-4 p-4">
             <button id="toggleFormBtn">Add Recipe</button>
+
             <form id="recipeForm" style="display: none;">
+
                 <!-- input field for recipe name -->
                 <div class="mb-3">
                     <label for="recipeName" class="form-label">Recipe Name</label>
-                    <input type="text" id="recipeName" class="form-control">
+                    <input type="text" id="recipeName" class="form-control" required>
                 </div>
+
                 <!-- input field for ingredients -->
                 <div class="mb-3">
                     <label for="recipeIngredients" class="form-label">Ingredients</label>
-                    <textarea id="recipeIngredients" class="form-control" rows="3"></textarea>
+                    <textarea id="recipeIngredients" class="form-control" rows="3" required></textarea>
                 </div>
+
                 <!-- input field for recipe steps -->
                 <div class="mb-3">
                     <label for="recipeSteps" class="form-label">Steps</label>
-                    <textarea id="recipeSteps" class="form-control" rows="3"></textarea>
+                    <textarea id="recipeSteps" class="form-control" rows="3" required></textarea>
                 </div>
+
                 <!-- dropdown for recipe category -->
                 <div class="mb-3">
                     <label for="recipeCategory" class="form-label">Category</label>
-                    <select id="recipeCategory" class="form-select" >
-                    <!-- categories can be added here -->
+                    <select id="recipeCategory" class="form-select" required>
                         <option value="Breakfast">Breakfast</option>
                         <option value="Lunch">Lunch</option>
                         <option value="Dinner">Dinner</option>
@@ -108,21 +201,97 @@
                         <option value="Vegan">Vegan</option>
                         <option value="Low-Carb">Low-Carb</option>
                     </select>
-                </div>              
-                <!-- input field for preparation time in minutes -->
+                </div>
+
+                <!-- input field for cuisine -->
+                <div class="mb-3">
+                    <label for="recipeCuisine" class="form-label">Cuisine</label>
+                    <input type="text" id="recipeCuisine" class="form-control"
+                           placeholder="Italian, Mexican, American..." required>
+                </div>
+
+                <!-- input field for cooking time -->
                 <div class="mb-3">
                     <label for="recipeTime" class="form-label">Time (in minutes)</label>
-                    <input type="number" id="recipeTime" class="form-control">
+                    <input type="number" id="recipeTime" class="form-control"
+                           min="1" required>
                 </div>
+
+                <!-- dropdown for recipe difficulty -->
+                <div class="mb-3">
+                    <label for="recipeDifficulty" class="form-label">Difficulty</label>
+                    <select id="recipeDifficulty" class="form-select" required>
+                        <option value="Easy">Easy</option>
+                        <option value="Medium">Medium</option>
+                        <option value="Hard">Hard</option>
+                    </select>
+                </div>
+
+
+                <!-- dietary restrictions -->
+                <div class="mb-3">
+                    <label class="form-label">Dietary Restrictions</label>
+                    <p class="text-muted small">Select all that apply</p>
+
+                    <div id="dietaryTags" class="row">
+                        <div class="col-md-6">
+                            <div class="form-check">
+                                <input class="form-check-input" type="checkbox" value="Dairy-Free" name="dietaryTag" id="dairyFree">
+                                <label class="form-check-label" for="dairyFree">Dairy-Free</label>
+                            </div>
+
+                            <div class="form-check">
+                                <input class="form-check-input" type="checkbox" value="Gluten-Free" name="dietaryTag" id="glutenFree">
+                                <label class="form-check-label" for="glutenFree">Gluten-Free</label>
+                            </div>
+
+                            <div class="form-check">
+                                <input class="form-check-input" type="checkbox" value="Keto" name="dietaryTag" id="keto">
+                                <label class="form-check-label" for="keto">Keto</label>
+                            </div>
+
+                            <div class="form-check">
+                                <input class="form-check-input" type="checkbox" value="Low-Carb" name="dietaryTag" id="lowCarb">
+                                <label class="form-check-label" for="lowCarb">Low-Carb</label>
+                            </div>
+                        </div>
+
+                        <div class="col-md-6">
+                            <div class="form-check">
+                                <input class="form-check-input" type="checkbox" value="Nut-Free" name="dietaryTag" id="nutFree">
+                                <label class="form-check-label" for="nutFree">Nut-Free</label>
+                            </div>
+
+                            <div class="form-check">
+                                <input class="form-check-input" type="checkbox" value="Pescatarian" name="dietaryTag" id="pescatarian">
+                                <label class="form-check-label" for="pescatarian">Pescatarian</label>
+                            </div>
+
+                            <div class="form-check">
+                                <input class="form-check-input" type="checkbox" value="Vegan" name="dietaryTag" id="vegan">
+                                <label class="form-check-label" for="vegan">Vegan</label>
+                            </div>
+
+                            <div class="form-check">
+                                <input class="form-check-input" type="checkbox" value="Vegetarian" name="dietaryTag" id="vegetarian">
+                                <label class="form-check-label" for="vegetarian">Vegetarian</label>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+
                 <!-- input field for recipe image -->
                 <div class="mb-3">
                     <label for="recipeImage" class="form-label">Recipe Image</label>
-                    <input type="file" id="recipeImage" class="form-control">
+                    <input type="file" id="recipeImage" class="form-control" accept="image/*">
                 </div>
+
                 <!-- submit button for saving the recipe -->
                 <button type="submit" class="btn btn-primary">Save Recipe</button>
             </form>
         </div>
+
         <!-- all recipes -->
         <h2>All Recipes</h2>
         <div class="row" id="recipeList"></div>
@@ -136,12 +305,14 @@
     <div class="modal fade" id="recipeModal" tabindex="-1" aria-labelledby="recipeModalLabel" aria-hidden="true">
         <div class="modal-dialog">
             <div class="modal-content">
-                <!-- modal header with title and close button -->
+
+                <!-- modal header -->
                 <div class="modal-header">
                     <h5 class="modal-title" id="recipeModalLabel">Recipe Details</h5>
                     <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
                 </div>
-                <!-- modal body to display recipe details -->
+
+                <!-- modal body -->
                 <div class="modal-body">
                     <p><strong>Recipe Name:</strong> <span id="modalRecipeName"></span></p>
                     <p><strong>Ingredients:</strong> <span id="modalRecipeIngredients"></span></p>
@@ -149,7 +320,8 @@
                     <p><strong>Category:</strong> <span id="modalRecipeCategory"></span></p>
                     <p><strong>Time:</strong> <span id="modalRecipeTime"></span></p>
                 </div>
-                <!-- modal footer with close button -->
+
+                <!-- modal footer -->
                 <div class="modal-footer">
                     <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
                 </div>
@@ -157,9 +329,13 @@
         </div>
     </div>
 
-    <!-- Bootstrap JS, jQuery, and Javascript -->
+    <!-- bootstrap javascript -->
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+
+    <!-- jquery -->
     <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
+
+    <!-- custom javascript -->
     <script src="app.js"></script>
 </body>
 </html>

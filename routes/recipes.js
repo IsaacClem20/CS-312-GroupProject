@@ -411,4 +411,51 @@ router.delete("/:id", requireAuth, async (req, res) => {
 });
 
 
+ // get all recipes from the database
+router.get("/", async (req, res) => {
+    try {
+        // retrieve recipes with usernames and dietary tags
+        const result = await pool.query(`
+            SELECT
+                recipes.recipe_id,
+                recipes.user_id,
+                recipes.title,
+                recipes.ingredients,
+                recipes.instructions,
+                recipes.cuisine,
+                recipes.meal_type,
+                recipes.cooking_time,
+                recipes.difficulty,
+                recipes.image_path,
+                recipes.created_at,
+                users.username,
+                COALESCE(
+                    ARRAY_AGG(dietary_tags.tag_name)
+                    FILTER (WHERE dietary_tags.tag_name IS NOT NULL),
+                    ARRAY[]::VARCHAR[]
+                ) AS dietary_tags
+            FROM recipes
+            JOIN users
+                ON recipes.user_id = users.user_id
+            LEFT JOIN recipe_dietary_tags
+                ON recipes.recipe_id = recipe_dietary_tags.recipe_id
+            LEFT JOIN dietary_tags
+                ON recipe_dietary_tags.tag_id = dietary_tags.tag_id
+            GROUP BY recipes.recipe_id, users.user_id
+            ORDER BY recipes.created_at DESC
+        `);
+
+        // send recipes to the frontend
+        res.json(result.rows);
+
+    } catch (error) {
+        console.error("error fetching recipes", error);
+
+        res.status(500).json({
+            error: "unable to retrieve recipes"
+        });
+    }
+});
+
+
 module.exports = router;

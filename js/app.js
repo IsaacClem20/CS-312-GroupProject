@@ -1,709 +1,546 @@
-// listen for the DOMContentLoaded event
-document.addEventListener("DOMContentLoaded", loadRecipes);
-
-// get references to the recipe form and recipe list container
+// get the main page elements
 const recipeForm = document.getElementById("recipeForm");
 const recipeList = document.getElementById("recipeList");
-
-// listen for search event
-document.getElementById("searchBar").addEventListener("input", function() {
-    // apply to all recipes
-    applyFilters(); 
-    // apply to favorites
-    applyFavoriteFilters(); 
-});
-// listen for filter event 
-document.getElementById("categoryFilter").addEventListener("change", function() {
-     // apply to all recipes
-    applyFilters();
-    // apply to favorites
-    applyFavoriteFilters();  
-});
-// listen for sort event 
-document.getElementById("sortCriteria").addEventListener("change", function() {
-    // apply to all recipes
-    applyFilters();
-    // apply to favorites
-    applyFavoriteFilters();  
-});
-
-// variable to store the full list of recipes
+const favoritesList = document.getElementById("favoritesList");
 let allRecipes = [];
 
-// function to load all recipes from local storage and display them
-function loadRecipes() {
-    // get the element where recipes will be displayed
-    const recipeList = document.getElementById('recipeList');
-    
-    // clear the current content in the recipe list container
-    recipeList.innerHTML = "";
-
-    // retrieve the recipes from local storage
-    // if no recipes are found, initialize an empty array
-    allRecipes = JSON.parse(localStorage.getItem("recipes")) || [];
-
-    // apply filters to the list of recipes to show relevant recipes
-    applyFilters();  
-    // update the recipe dashboard with stats and other relevant data
-    updateDashboard(); 
+// read saved favorite recipe ids
+function getFavoriteIds() {
+    try {
+        const saved = JSON.parse(localStorage.getItem("favoriteRecipeIds"));
+        return Array.isArray(saved) ? saved.map(Number).filter(Number.isInteger) : [];
+    } catch (error) {
+        return [];
+    }
 }
 
+// load recipes from postgresql
+async function loadRecipes() {
+    try {
+        const response = await fetch("/api/recipes");
+        if (!response.ok) throw new Error("unable to load recipes");
 
+        const recipes = await response.json();
+        allRecipes = recipes.map(recipe => ({
+            id: recipe.recipe_id,
+            userId: recipe.user_id,
+            name: recipe.title,
+            ingredients: recipe.ingredients,
+            steps: recipe.instructions,
+            cuisine: recipe.cuisine,
+            category: recipe.meal_type,
+            time: recipe.cooking_time,
+            dietaryTags: recipe.dietary_tags || [],
+            difficulty: recipe.difficulty,
+            image: recipe.image_path,
+            dateAdded: recipe.created_at,
+            username: recipe.username
+        }));
 
-// function to apply search, filter, and sort criteria for all recipes list
+        applyFilters();
+        displayFavorites();
+        updateDashboard();
+    } catch (error) {
+        console.error("error loading recipes", error);
+        alert("Unable to load recipes from the database.");
+    }
+}
+
+// filter and sort a list of recipes
+function filterAndSort(recipes) {
+    const search = document.getElementById("searchBar").value.trim().toLowerCase();
+    const category = document.getElementById("categoryFilter").value;
+    const sort = document.getElementById("sortCriteria").value;
+
+    const filtered = recipes.filter(recipe => {
+        const matchesSearch = recipe.name.toLowerCase().includes(search);
+        const dietaryFilters = ["Vegan", "Low-Carb"];
+
+        const matchesCategory = !category ||
+            (dietaryFilters.includes(category)
+                ? recipe.dietaryTags.some(tag =>
+                    tag.toLowerCase() === category.toLowerCase()
+                )
+                : recipe.category === category);
+                return matchesSearch && matchesCategory;
+            });
+
+    if (sort === "time") {
+        filtered.sort((a, b) => Number(a.time) - Number(b.time));
+    } else if (sort === "alphabetical") {
+        filtered.sort((a, b) => a.name.localeCompare(b.name));
+    } else if (sort === "dateAdded") {
+        filtered.sort((a, b) => new Date(b.dateAdded) - new Date(a.dateAdded));
+    }
+    return filtered;
+}
+
+// display all matching recipes
 function applyFilters() {
-    // get the user's search input
-    // convert to lowercase for case-insensitive matching
-    const searchQuery = document.getElementById("searchBar").value.toLowerCase();
-
-    // get the selected category from the category filter dropdown
-    const selectedCategory = document.getElementById("categoryFilter").value;
-
-    // get the selected sorting criteria from the sort options dropdown
-    const sortCriteria = document.getElementById("sortCriteria").value;
-
-    // Initialize filteredRecipes with all recipes to apply filters step by step
-    let filteredRecipes = Array.from(allRecipes);
-
-    // apply search filter
-    if (searchQuery) {
-        filteredRecipes = filteredRecipes.filter(recipe =>
-            recipe.name.toLowerCase().includes(searchQuery)
-        );
-    }
-
-    // apply category filter
-    if (selectedCategory) {
-        filteredRecipes = filteredRecipes.filter(recipe =>
-            recipe.category === selectedCategory
-        );
-    }
-
-    // apply sorting based on the selected criteria
-    // if user chooses time
-    if (sortCriteria === "time") {
-        // sort recipes by cooking/preparation time (ascending)
-        filteredRecipes.sort((a, b) => (a.time || 0) - (b.time || 0));
-    // if user chooses alphabetical
-    } else if (sortCriteria === "alphabetical") {
-        // sort recipes alphabetically by name
-        filteredRecipes.sort((a, b) => a.name.localeCompare(b.name));
-    // if user chooses dateAdded
-    } else if (sortCriteria === "dateAdded") {
-        // sort recipes by the date they were added (most recent first)
-        filteredRecipes.sort((a, b) => new Date(b.dateAdded) - new Date(a.dateAdded));
-    }
-
-
-    // get the recipe list container element 
-    const recipeList = document.getElementById("recipeList");
-    // clear its current contents
     recipeList.innerHTML = "";
-
-    // populate the recipe list with the filtered and sorted recipes
-    filteredRecipes.forEach(recipe => createRecipeCard(recipe, recipeList));
+    filterAndSort(allRecipes).forEach(recipe => createRecipeCard(recipe, recipeList));
 }
 
-// function to create a recipe card to display the recipe in the UI
+// make a recipe card
 function createRecipeCard(recipe, targetContainer) {
-    // create a div to hold the card
     const card = document.createElement("div");
-    // add classes for styling
-    card.classList.add("card", "mb-3", "recipe-card");
+    card.className = "card mb-3 recipe-card";
 
-    // create an image element for the recipe's image
-    const img = document.createElement("img");
-    // add class for image styling
-    img.classList.add("card-img-top");
-    // set alt text for accessibility
-    img.alt = "Recipe Image";
-    // set image source to the recipe's image or "default.jpg" if none exists
-    img.src = recipe.image || "default.jpg"; 
-
-    // create the card body to hold recipe details 
-    const cardBody = document.createElement("div");
-    // add class for styling
-    cardBody.classList.add("card-body");
-
-    // create and set the recipe's title 
-    const cardTitle = document.createElement("h5");
-    // add class for styling
-    cardTitle.classList.add("card-title");
-    // set the recipe's name as the title
-    cardTitle.textContent = recipe.name;
-
-    // create a paragraph element for the category
-    const cardText = document.createElement("p");
-    // add class for styling
-    cardText.classList.add("card-text");
-    // set category text
-    cardText.innerHTML = "<strong>Category:</strong> " + recipe.category;
-
-    // create a paragraph element for the time 
-    const timeText = document.createElement("p");
-    // add class for styling
-    timeText.classList.add("card-text"); 
-    // check if time is available
-    if (recipe.time) {
-        // display time if available
-        timeText.innerHTML = "<strong>Time:</strong> " + recipe.time + " minutes";
-    } else {
-        // display "N/A" if no time is available
-        timeText.innerHTML = "<strong>Time:</strong> N/A";
+    // only display an image when the database has one
+    if (recipe.image) {
+        const img = document.createElement("img");
+        img.className = "card-img-top";
+        img.alt = recipe.name;
+        img.src = recipe.image;
+        img.onerror = () => img.remove();
+        card.appendChild(img);
     }
 
-    // create the "View Details" button
+    const body = document.createElement("div");
+    body.className = "card-body";
+
+    const title = document.createElement("h5");
+    title.className = "card-title";
+    title.textContent = recipe.name;
+    body.appendChild(title);
+
+    // use text content for database values
+    const category = document.createElement("p");
+    category.className = "card-text";
+    category.textContent = `Category: ${recipe.category}`;
+    body.appendChild(category);
+
+    // show dietary restrictions on the recipe card
+    if (recipe.dietaryTags && recipe.dietaryTags.length > 0) {
+        const tags = document.createElement("p");
+        tags.className = "card-text text-muted";
+        tags.textContent = "Dietary: " + recipe.dietaryTags.join(", ");
+        body.appendChild(tags);
+}
+
+    const time = document.createElement("p");
+    time.className = "card-text";
+    time.textContent = `Time: ${recipe.time ? recipe.time + " minutes" : "N/A"}`;
+    body.appendChild(time);
+
+    const author = document.createElement("p");
+    author.className = "card-text";
+    author.textContent = `Posted by: ${recipe.username || "Unknown"}`;
+    body.appendChild(author);
+
     const viewButton = document.createElement("button");
-    // add classes for styling
-    viewButton.classList.add("btn", "btn-primary", "me-2");
-    // set the button text
+    viewButton.className = "btn btn-primary me-2 mb-2";
     viewButton.textContent = "View Details";
-    // add event listener for the button
-    viewButton.onclick = function() {
-        // call the function to show recipe details in a modal
-        showRecipeDetailsInModal(recipe);
-    };
+    viewButton.onclick = () => showRecipeDetailsInModal(recipe);
+    body.appendChild(viewButton);
 
-    // create the "Edit" button
     const editButton = document.createElement("button");
-    // add classes for styling
-    editButton.classList.add("btn", "btn-secondary", "me-2");
-    // set the button text
-    editButton.textContent = "Edit"; 
-    // add event listener for the button
-    editButton.onclick = function() { 
-         // call the function to edit the recipe by its name
-        editRecipe(recipe.name);
-    };
+    editButton.className = "btn btn-secondary me-2 mb-2";
+    editButton.textContent = "Edit";
+    editButton.onclick = () => editRecipe(recipe.id);
+    body.appendChild(editButton);
 
-    // create the "Delete" button
     const deleteButton = document.createElement("button");
-    // add classes for styling
-    deleteButton.classList.add("btn", "btn-danger");
-    // set the button text
+    deleteButton.className = "btn btn-danger me-2 mb-2";
     deleteButton.textContent = "Delete";
-    // add event listener for the button
-    deleteButton.onclick = function() { 
-        // call the function to delete the recipe by its name
-        deleteRecipe(recipe.name);
-    };
+    deleteButton.onclick = () => deleteRecipe(recipe.id);
+    body.appendChild(deleteButton);
 
-    // create the favorite/unfavorite button only for all recipes
-    const favoriteButton = document.createElement("button");
-
-    // add css classes for the button's base styling
-    favoriteButton.classList.add("btn", "btn-outline-warning", "btn-favorite");
-
-    // check if the recipe is marked as a favorite
-    // if the recipe is already a favorite
-    if (recipe.isFavorite) {
-        // set the button text to "Unfavorite"
-        favoriteButton.textContent = "Unfavorite";
-
-        // update the button's styling to indicate the "Unfavorite" state
-        favoriteButton.classList.remove("btn-outline-warning");
-        favoriteButton.classList.add("btn-warning");
-    
-        // if the recipe is not a favorite
-    } else {
-        // set the button text to "Favorite"
-        favoriteButton.textContent = "Favorite";
-
-        // update the button's styling to indicate the "Favorite" state
-        favoriteButton.classList.remove("btn-warning");
-        favoriteButton.classList.add("btn-outline-warning");
-    }
-
-    // append all elements to the card body
-        // add the title
-    cardBody.appendChild(cardTitle);
-        // add the category
-    cardBody.appendChild(cardText);
-        // add the time
-    cardBody.appendChild(timeText);
-        // add the "View Details" button
-    cardBody.appendChild(viewButton);
-        // add the "Edit" button
-    cardBody.appendChild(editButton);
-        // add the "Delete" button
-    cardBody.appendChild(deleteButton);
-    // Only add the favorite button in All Recipes (not in Favorites list)
     if (targetContainer === recipeList) {
-        cardBody.appendChild(favoriteButton);
+        const favoriteButton = document.createElement("button");
+        const isFavorite = getFavoriteIds().includes(Number(recipe.id));
+        favoriteButton.className = `btn mb-2 ${isFavorite ? "btn-warning" : "btn-outline-warning"}`;
+        favoriteButton.textContent = isFavorite ? "Unfavorite" : "Favorite";
+        favoriteButton.onclick = () => toggleFavoriteStatus(recipe.id);
+        body.appendChild(favoriteButton);
     }
 
-    // add the image to the card
-    card.appendChild(img); 
-    // add the body to the card
-    card.appendChild(cardBody);
-
-    // append the card to the target container (favoritesList or recipeList)
+    card.appendChild(body);
     targetContainer.appendChild(card);
-    
-    // event listener for the favorite button to handle favorite/unfavorite action
-    favoriteButton.addEventListener("click", function() {
-        // when the button is clicked, toggle the favorite status for this recipe
-        toggleFavoriteStatus(recipe.name, favoriteButton);
-    });
 }
 
-// function to show the recipe details in a modal pop-up
+// show recipe details in the bootstrap modal
 function showRecipeDetailsInModal(recipe) {
-    // create a new modal instance
-    const modal = new bootstrap.Modal(document.getElementById("recipeModal"));
-    // set recipe name in the modal
     document.getElementById("modalRecipeName").textContent = recipe.name;
-    // set ingredients in the modal
     document.getElementById("modalRecipeIngredients").textContent = recipe.ingredients;
-    // set steps in the modal
     document.getElementById("modalRecipeSteps").textContent = recipe.steps;
-    // set category in the modal
     document.getElementById("modalRecipeCategory").textContent = recipe.category;
-    // set time or "N/A" in the modal
-    if (recipe.time) {
-        document.getElementById("modalRecipeTime").textContent = recipe.time + " minutes";
-    } else {
-        document.getElementById("modalRecipeTime").textContent = "N/A";
+    document.getElementById("modalRecipeTime").textContent = recipe.time ? `${recipe.time} minutes` : "N/A";
+    bootstrap.Modal.getOrCreateInstance(document.getElementById("recipeModal")).show();
+}
+
+// fill the form with a recipe for editing
+function editRecipe(recipeId) {
+    const recipe = allRecipes.find(item => Number(item.id) === Number(recipeId));
+    if (!recipe) return alert("Recipe not found.");
+
+    document.getElementById("recipeName").value = recipe.name;
+    document.getElementById("recipeIngredients").value = recipe.ingredients;
+    document.getElementById("recipeSteps").value = recipe.steps;
+    document.getElementById("recipeCategory").value = recipe.category;
+    document.getElementById("recipeCuisine").value = recipe.cuisine || "";
+    document.getElementById("recipeTime").value = recipe.time || "";
+    document.getElementById("recipeDifficulty").value = recipe.difficulty || "Easy";
+
+    // check the dietary tags already saved for this recipe
+    document.querySelectorAll('input[name="dietaryTag"]').forEach(checkbox => {
+        checkbox.checked = (recipe.dietaryTags || []).includes(checkbox.value);
+    }); 
+
+    recipeForm.dataset.editingId = recipe.id;
+    recipeForm.style.display = "block";
+    recipeForm.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+// send a request to the recipe api
+async function recipeRequest(url, method, data) {
+    const options = {
+        method,
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" }
+    };
+    if (data !== undefined) options.body = JSON.stringify(data);
+
+    const response = await fetch(url, options);
+    const result = await response.json().catch(() => ({}));
+
+    if (!response.ok) {
+        if (response.status === 401) {
+            throw new Error("Please log in before adding, editing, or deleting recipes.");
+        }
+        throw new Error(result.error || `Request failed (${response.status})`);
     }
-    // show the modal
-    modal.show();
+    return result;
 }
 
-// function to allow editing of an existing recipe
-function editRecipe(recipeName) {
-    // retrieve the list of recipes from local storage
-    const recipes = JSON.parse(localStorage.getItem("recipes")) || [];
+// delete a recipe from postgresql
+async function deleteRecipe(recipeId) {
+    const recipe = allRecipes.find(item => Number(item.id) === Number(recipeId));
+    if (!recipe || !confirm(`Delete ${recipe.name}?`)) return;
 
-    // find the recipe that matches the provided recipe name
-    const recipe = recipes.find(r => r.name === recipeName);
-
-    // check if the recipe exists
-    if (recipe) {
-        // populate the form fields with the selected recipe's data
-        document.getElementById("recipeName").value = recipe.name;
-        document.getElementById("recipeIngredients").value = recipe.ingredients;
-        document.getElementById("recipeSteps").value = recipe.steps;
-        document.getElementById("recipeCategory").value = recipe.category;
-        document.getElementById("recipeTime").value = recipe.time || ""; 
-
-        // mark the form to indicate it's editing the current recipe
-        document.getElementById("recipeForm").dataset.editing = recipe.name;
+    try {
+        await recipeRequest(`/api/recipes/${recipeId}`, "DELETE");
+        const ids = getFavoriteIds().filter(id => id !== Number(recipeId));
+        localStorage.setItem("favoriteRecipeIds", JSON.stringify(ids));
+        await loadRecipes();
+        alert("Recipe deleted successfully!");
+    } catch (error) {
+        alert(error.message);
     }
 }
 
-// function to delete a recipe from the list (all recipes and favorites lists)
-function deleteRecipe(recipeName) {
-    // get recipes from local storage
-    let recipes = JSON.parse(localStorage.getItem("recipes")) || [];
-    let favorites = JSON.parse(localStorage.getItem("favorites")) || [];
-
-    // filter out the recipe that matches the given name from both lists
-    recipes = recipes.filter(recipe => recipe.name !== recipeName);
-    favorites = favorites.filter(recipe => recipe.name !== recipeName);
-
-    // save the updated lists to local storage
-    localStorage.setItem("recipes", JSON.stringify(recipes));
-    localStorage.setItem("favorites", JSON.stringify(favorites));
-
-    // reload the recipe lists
-    loadRecipes();
-    displayFavorites();
-
-    // alert user that the recipe was deleted
-    alert("Recipe deleted successfully!");
-}
-
-// function to validate the form before submitting
+// validate the recipe form
 function validateForm() {
-    // get the name input value
-    const name = document.getElementById("recipeName").value;
-    // get the ingredients input value
-    const ingredients = document.getElementById("recipeIngredients").value;
-    // get the steps input value
-    const steps = document.getElementById("recipeSteps").value;
-    // get the category input value
-    const category = document.getElementById("recipeCategory").value;
-
-    // check if any required field is empty 
-    if (!name || !ingredients || !steps || !category) {
-        // alert the user to fill out all fields
-        alert("Please fill out all fields.");
-        // prevent form submission if any field is empty
-        return false; 
+    if (!recipeForm.reportValidity()) return false;
+    const required = ["recipeName", "recipeIngredients", "recipeSteps", "recipeCuisine"];
+    if (required.some(id => !document.getElementById(id).value.trim())) {
+        alert("Please fill out all required fields.");
+        return false;
     }
-    // allow form submission if all fields are filled
     return true;
 }
 
-// listen for form submission to save or update a recipe
-recipeForm.addEventListener("submit", function(e) {
-    // prevent the form from refreshing the page on submit
-    e.preventDefault();
-    // validate the form before proceeding
+// save a new recipe or update an existing one
+recipeForm.addEventListener("submit", async function(event) {
+    event.preventDefault();
     if (!validateForm()) return;
 
-    // get the form values
-    const name = document.getElementById("recipeName").value;
-    const ingredients = document.getElementById("recipeIngredients").value;
-    const steps = document.getElementById("recipeSteps").value;
-    const category = document.getElementById("recipeCategory").value;
-    const time = document.getElementById("recipeTime").value;
-    // get the uploaded image file
     const imageFile = document.getElementById("recipeImage").files[0];
-    
-    // use "default.jpg" if no image is uploaded
-    let image = "default.jpg";
     if (imageFile) {
-        // create a URL for the uploaded image
-        image = URL.createObjectURL(imageFile);
+        alert("Image uploads are not supported by the recipe API yet. Please leave the image field empty.");
+        return;
     }
-    // save the recipe
-    saveRecipe({ name, ingredients, steps, category, time, image }); 
-    recipeForm.reset();
+
+    // get the selected dietary restrictions
+    const selectedDietaryTags = Array.from(
+        document.querySelectorAll('input[name="dietaryTag"]:checked')
+    ).map(checkbox => checkbox.value);
+
+    const data = {
+        title: document.getElementById("recipeName").value.trim(),
+        ingredients: document.getElementById("recipeIngredients").value.trim(),
+        instructions: document.getElementById("recipeSteps").value.trim(),
+        meal_type: document.getElementById("recipeCategory").value,
+        cuisine: document.getElementById("recipeCuisine").value.trim(),
+        cooking_time: Number(document.getElementById("recipeTime").value),
+        difficulty: document.getElementById("recipeDifficulty").value,
+        dietary_tags: selectedDietaryTags
+    };
+
+    const editingId = recipeForm.dataset.editingId;
+    const url = editingId ? `/api/recipes/${editingId}` : "/api/recipes";
+    const method = editingId ? "PUT" : "POST";
+    const submitButton = recipeForm.querySelector('button[type="submit"]');
+    submitButton.disabled = true;
+
+    try {
+        await recipeRequest(url, method, data);
+        delete recipeForm.dataset.editingId;
+        recipeForm.reset();
+        recipeForm.style.display = "none";
+        await loadRecipes();
+        alert(editingId ? "Recipe updated successfully!" : "Recipe added successfully!");
+    } catch (error) {
+        alert(error.message);
+    } finally {
+        submitButton.disabled = false;
+    }
 });
 
-// function to save or update a recipe in local storage
-function saveRecipe(recipe) {
-    // retrieve recipes and favorites from local storage
-    let recipes = JSON.parse(localStorage.getItem("recipes")) || [];
-    let favorites = JSON.parse(localStorage.getItem("favorites")) || [];
-
-    // get the name of the recipe being edited
-    const editingName = document.getElementById("recipeForm").dataset.editing;
-    // if it's being edited
-    if (editingName) {
-        // update the recipe in the all recipes list
-        recipes = recipes.map(r => {
-            // check if the current recipe name matches the name of the recipe being edited
-            if (r.name === editingName) {
-                // replace the current recipe with the updated recipe
-                return recipe;
-            // if no match
-            } else {
-                // keep the current recipe unchanged
-                return r;
-            }
-        });
-
-        // update the recipe in the favorites list
-        favorites = favorites.map(f => {
-            // check if the current favorite recipe name matches the name of the recipe being edited
-            if (f.name === editingName) {
-                // replace the current favorite with the updated recipe
-                return recipe;
-            // if no match
-            } else {
-                // keep the current favorite recipe unchanged
-                return f;
-            }
-        });
-
-        // remove the editing marker
-        delete document.getElementById("recipeForm").dataset.editing;
-    } else {
-        // add a dateAdded field to the new recipe
-        const currentDate = new Date();
-        const dateAdded = currentDate.getFullYear() + "-" + (currentDate.getMonth() + 1) + "-" + currentDate.getDate(); // Format as YYYY-MM-DD
-
-        // add the formatted date to the recipe
-        recipe.dateAdded = dateAdded;
-
-        // push the new recipe to the recipes list
-        recipes.push(recipe);
-    }
-
-    // save the updated recipes and favorites to local storage
-    localStorage.setItem("recipes", JSON.stringify(recipes));
-    localStorage.setItem("favorites", JSON.stringify(favorites));
-
-    // reload the recipes and favorites lists to reflect changes
-    loadRecipes();
-    displayFavorites();
-    // update dashboard after saving
-    updateDashboard(); 
-    
-    // hide the form after saving the recipe
-    document.getElementById("recipeForm").style.display = "none";
-    
-    // reset the recipe form for the next input
-    document.getElementById("recipeForm").reset();
-    console.log("Recipe saved successfully!");
-}
-
-// function to toggle the favorite status of a recipe
-function toggleFavoriteStatus(recipeName, button) {
-    // get recipes from localStorage
-    const recipes = JSON.parse(localStorage.getItem("recipes")) || [];
-    const favorites = JSON.parse(localStorage.getItem("favorites")) || [];
-
-    // find the recipe by name
-    const recipe = recipes.find(r => r.name === recipeName);
-
-    // toggle the favorite status
-    recipe.isFavorite = !recipe.isFavorite;
-
-    // update button styling and text based on the recipe's favorite status
-    // if the recipe is marked as a favorite
-    if (recipe.isFavorite) {
-        // set the button text to "Unfavorite"
-        button.textContent = "Unfavorite";
-    // if the recipe is not a favorite
-    } else {
-        // set the button text to "Favorite"
-    button.textContent = "Favorite";
-    }
-    // toggle the "btn-warning" class on the button if the recipe is a favorite
-    button.classList.toggle("btn-warning", recipe.isFavorite);
-
-    // toggle the "btn-outline-warning" class on the button if the recipe is NOT a favorite
-    button.classList.toggle("btn-outline-warning", !recipe.isFavorite);
-
-    // update favorites array based on the recipe's favorite status
-    // if the recipe is a favorite
-    if (recipe.isFavorite) {
-        // check if the recipe is already in the favorites list
-        // if the recipe is not already in the favorites list
-        if (!favorites.some(r => r.name === recipe.name)) {
-            // add it
-            favorites.push(recipe);
-        }
-    // if the recipe is NOT a favorite
-    } else {
-        // find the index of the recipe in the favorites list
-        const index = favorites.findIndex(r => r.name === recipe.name);
-        
-        // if the recipe is found in the favorites list (index >= 0)
-        if (index > -1) {
-            // remove the recipe from the favorites list
-            favorites.splice(index, 1);
-        }
-    }
-
-    // save updated arrays to localStorage
-    localStorage.setItem("recipes", JSON.stringify(recipes));
-    localStorage.setItem("favorites", JSON.stringify(favorites));
-
-    // update the UI
+// save favorites in this browser for now
+function toggleFavoriteStatus(recipeId) {
+    const id = Number(recipeId);
+    const ids = getFavoriteIds();
+    const updated = ids.includes(id) ? ids.filter(item => item !== id) : [...ids, id];
+    localStorage.setItem("favoriteRecipeIds", JSON.stringify(updated));
+    applyFilters();
     displayFavorites();
     updateDashboard();
-
-    // log the recipe's name and its updated favorite status to the console
-    console.log(recipe.name + " is now " + (recipe.isFavorite ? "a favorite" : "not a favorite"));
 }
 
-
-// function to add a recipe to the favorites list in localStorage
-function addRecipeToFavorites(recipe) {
-    // retrieve the existing favorites list from localStorage
-    // or initialize it as an empty array if it doesn't exist
-    let favorites = JSON.parse(localStorage.getItem("favorites")) || [];
-
-    // check if the recipe is not already in the favorites list to avoid duplicates
-    if (!favorites.some(r => r.name === recipe.name)) {
-        // add the recipe to the favorites list 
-        favorites.push(recipe);
-    }
-
-    // save the updated favorites list back to localStorage
-    localStorage.setItem("favorites", JSON.stringify(favorites));
-}
-
-
-// function to remove a recipe from the favorites list in localStorage
-function removeRecipeFromFavorites(recipe) {
-    // retrieve the existing favorites list from localStorage
-    // or initialize it as an empty array if it doesn't exist
-    let favorites = JSON.parse(localStorage.getItem("favorites")) || [];
-
-    // filter to create a new array without the recipe that needs to be removed
-    favorites = favorites.filter(r => r.name !== recipe.name);
-
-    // save the updated favorites list back to localStorage
-    localStorage.setItem("favorites", JSON.stringify(favorites));
-}
-
-
-// function to update the recipe in the recipes list stored in localStorage
-function updateRecipeInLocalStorage(updatedRecipe) {
-    // retrieve the existing recipes list from localStorage
-    let recipes = JSON.parse(localStorage.getItem("recipes")) || [];
-
-    // update the recipe in the recipes list
-    // check if the recipe name matches
-    for (let i = 0; i < recipes.length; i++) {
-        // if it matches
-        if (recipes[i].name === updatedRecipe.name) {
-            // replace the recipe with the updated one 
-            recipes[i] = updatedRecipe;
-        }
-    }
-    // save the updated recipes list back to localStorage
-    localStorage.setItem("recipes", JSON.stringify(recipes));
-}
-
-
-// display all favorited recipes under the favorites section
+// display favorite recipes from the current database list
 function displayFavorites() {
-    // retrieve the favorites list from localStorage
-    const favorites = JSON.parse(localStorage.getItem('favorites')) || [];
-    
-    // get the HTML element where the favorites will be displayed
-    const favoritesList = document.getElementById('favoritesList');
-    
-    // clear the current content inside the favorites list 
-    favoritesList.innerHTML = '';
-
-    // apply filters to the favorites list before displaying
-    applyFavoriteFilters(); 
-}
-
-// function to apply search, filter, and sort criteria for the Favorites List
-function applyFavoriteFilters() {
-    // retrieve the search query from the search bar and convert it to lowercase
-    const searchQuery = document.getElementById("searchBar").value.toLowerCase();
-    
-    // retrieve the selected category filter
-    const selectedCategory = document.getElementById("categoryFilter").value;
-    
-    // retrieve the selected sorting criteria 
-    const sortCriteria = document.getElementById("sortCriteria").value;
-
-    // retrieve the list of favorite recipes from localStorage
-    const favorites = JSON.parse(localStorage.getItem('favorites')) || [];
-
-    // create a copy of the favorites array to apply filters without modifying the original array
-    let filteredFavorites = Array.from(favorites);
-
-    // apply search filter
-    // only include recipes whose names contain the search query
-    if (searchQuery) {
-        filteredFavorites = filteredFavorites.filter(recipe =>
-            // check if the name includes the search query
-            recipe.name.toLowerCase().includes(searchQuery)
-        );
-    }
-
-    // apply category filter
-    // only include recipes that belong to the selected category
-    if (selectedCategory) {
-        filteredFavorites = filteredFavorites.filter(recipe =>
-            // check if the recipe category matches the selected one
-            recipe.category === selectedCategory 
-        );
-    }
-
-    // apply sorting based on the selected criteria
-    switch (sortCriteria) {
-        // if user chooses time
-        case "time":
-            // sort by cooking/preparation time (ascending)
-            filteredFavorites.sort((a, b) => (a.time || 0) - (b.time || 0));
-            break;
-        // if user chooses alphabetical
-        case "alphabetical":
-            // sort alphabetically by recipe name
-            filteredFavorites.sort((a, b) => a.name.localeCompare(b.name));
-            break;
-        // if user chooses dateAdded
-        case "dateAdded":
-            // sort by the date the recipe was added (most recent first)
-            filteredFavorites.sort((a, b) => new Date(b.dateAdded) - new Date(a.dateAdded));
-            break;
-    }
-
-    // clear the current content inside the favorites list container
-    const favoritesList = document.getElementById("favoritesList");
     favoritesList.innerHTML = "";
-
-    // repopulate the favorites list with the filtered and sorted recipes
-    filteredFavorites.forEach(recipe => createRecipeCard(recipe, favoritesList));
+    const ids = getFavoriteIds();
+    const favorites = allRecipes.filter(recipe => ids.includes(Number(recipe.id)));
+    filterAndSort(favorites).forEach(recipe => createRecipeCard(recipe, favoritesList));
 }
 
-// function to update the dashboard with total recipes, favorited recipes, and recently added recipes
+// keep the original favorite filtering function available
+function applyFavoriteFilters() {
+    displayFavorites();
+}
+
+// update the dashboard totals and recent recipes
 function updateDashboard() {
-    // retrieve the recipes and favorites lists from localStorage 
-    const recipes = JSON.parse(localStorage.getItem("recipes")) || [];
-    const favorites = JSON.parse(localStorage.getItem("favorites")) || [];
+    document.getElementById("totalRecipes").textContent = allRecipes.length;
+    const ids = getFavoriteIds();
+    document.getElementById("favoritedRecipes").textContent = allRecipes.filter(recipe => ids.includes(Number(recipe.id))).length;
 
-    // update the total number of recipes on the dashboard
-    document.getElementById("totalRecipes").textContent = recipes.length;
-
-    // update the number of favorited recipes on the dashboard
-    document.getElementById("favoritedRecipes").textContent = favorites.length;
-
-    // get the container to display recently added recipes
-    const recentRecipesContainer = document.getElementById("recentRecipes");
-    
-    // clear the current list of recently added recipes
-    recentRecipesContainer.innerHTML = "";
-
-    // create a copy of the recipes list to avoid changing the original list
-    let recentRecipes = [];
-
-    // loop through each recipe in the recipes array
-    for (let i = 0; i < recipes.length; i++) {
-        recentRecipes.push(recipes[i]);
-    }
-
-    // sort the recipes by the most recent ones first 
-    recentRecipes.sort(function(a, b) {
-        // convert 'dateAdded' from both recipes into Date objects for comparison
-        let dateA = new Date(a.dateAdded);
-        let dateB = new Date(b.dateAdded);
-
-        // compare the dates: the most recent date should come first
-        // if 'a' is older than 'b', 'b' comes first
-        if (dateA < dateB) {
-            return 1;
-        // if 'a' is newer than 'b', 'a' comes first
-        } else if (dateA > dateB) {
-            return -1;
-        } else {
-        // if both dates are the same, keep them in the same order
-            return 0;
-        }
-    });
-
-    // get only the top 3 most recent recipes
-    recentRecipes = recentRecipes.slice(0, 3);
-    
-    // display each of the recent recipes as a list item
-    recentRecipes.forEach(recipe => {
-        const listItem = document.createElement("li");
-        // set the name of the recipe as text
-        listItem.textContent = recipe.name; 
-        // append the list item to the container
-        recentRecipesContainer.appendChild(listItem);
-    });
+    const recentContainer = document.getElementById("recentRecipes");
+    recentContainer.innerHTML = "";
+    [...allRecipes]
+        .sort((a, b) => new Date(b.dateAdded) - new Date(a.dateAdded))
+        .slice(0, 3)
+        .forEach(recipe => {
+            const item = document.createElement("li");
+            item.textContent = recipe.name;
+            recentContainer.appendChild(item);
+        });
 }
 
-// function to update the favorited recipes count on the dashboard
-function updateFavoriteCount() {
-    // retrieve the favorites list from localStorage
-    const favorites = JSON.parse(localStorage.getItem("favorites")) || [];
+// update both lists when search filter or sorting changes
+["searchBar", "categoryFilter", "sortCriteria"].forEach(id => {
+    const element = document.getElementById(id);
+    element.addEventListener(id === "searchBar" ? "input" : "change", () => {
+        applyFilters();
+        displayFavorites();
+    });
+});
 
-    // get the element where the favorited count will be displayed
-    const favoriteCountElement = document.getElementById("favoriteCount");
-
-    // update the text content to reflect the current number of favorites
-    favoriteCountElement.textContent = favorites.length;
-}
-
-// toggle the visibility of the recipe form when the "Add Recipe" button is clicked
-document.getElementById("toggleFormBtn").addEventListener("click", function() {
-    const form = document.getElementById("recipeForm");
-    
-    // check if the form is currently hidden or has no defined display property
-    // if hidden or no display style
-    if (form.style.display === "none" || form.style.display === "") {
-        // set it to "block" (show the form)
-        form.style.display = "block";
-    // otherwise 
+// show or hide the recipe form
+// reset edit mode when starting a new recipe
+const toggleFormButton = document.getElementById("toggleFormBtn");
+toggleFormButton.addEventListener("click", () => {
+    if (recipeForm.style.display === "none" || !recipeForm.style.display) {
+        delete recipeForm.dataset.editingId;
+        recipeForm.reset();
+        recipeForm.style.display = "block";
     } else {
-        // set it to "none" (hide the form)
-        form.style.display = "none";
+        recipeForm.style.display = "none";
+        delete recipeForm.dataset.editingId;
     }
 });
 
-// call displayFavorites when the page loads to show the stored favorites list
-document.addEventListener('DOMContentLoaded', displayFavorites);
+// show the login form or the logged in user
+function showLoginState(user) {
+    document.getElementById("loginForm").classList.toggle("d-none", Boolean(user));
+    document.getElementById("loggedInBar").classList.toggle("d-none", !user);
+    document.getElementById("loggedInUser").textContent = user ? user.username : "";
+}
+
+// check if the user is already logged in
+async function checkLogin() {
+    const response = await fetch("/api/protected-test", { credentials: "same-origin" });
+    showLoginState(response.ok ? (await response.json()).user : null);
+}
+
+// log in with email and password
+document.getElementById("loginForm").addEventListener("submit", async event => {
+    event.preventDefault();
+    const response = await fetch("/api/auth/login", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+            email: document.getElementById("loginEmail").value,
+            password: document.getElementById("loginPassword").value
+        })
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) return alert(result.error || "Login failed.");
+    event.target.reset();
+    showLoginState(result.user);
+});
+
+// log out the current user
+document.getElementById("logoutBtn").addEventListener("click", async () => {
+    await fetch("/api/auth/logout", { method: "POST", credentials: "same-origin" });
+    showLoginState(null);
+});
+
+// load recipes when the page is ready
+document.addEventListener("DOMContentLoaded", loadRecipes);
+document.addEventListener("DOMContentLoaded", checkLogin);
+
+
+// get the authentication elements
+const loginForm = document.getElementById("loginForm");
+const signupForm = document.getElementById("signupForm");
+const authSection = document.getElementById("authSection");
+const userStatus = document.getElementById("userStatus");
+const welcomeMessage = document.getElementById("welcomeMessage");
+const authMessage = document.getElementById("authMessage");
+
+// switch to the signup form
+document.getElementById("showSignupBtn").addEventListener("click", function() {
+    loginForm.style.display = "none";
+    signupForm.style.display = "block";
+    document.getElementById("authTitle").textContent = "Create an Account";
+    authMessage.textContent = "";
+});
+
+// switch back to the login form
+document.getElementById("showLoginBtn").addEventListener("click", function() {
+    signupForm.style.display = "none";
+    loginForm.style.display = "block";
+    document.getElementById("authTitle").textContent = "Log In";
+    authMessage.textContent = "";
+});
+
+// update the page after logging in
+function showLoggedInUser(user) {
+    authSection.style.display = "none";
+    userStatus.style.display = "block";
+    welcomeMessage.textContent = "Welcome, " + user.username + "!";
+}
+
+// update the page after logging out
+function showLoggedOutUser() {
+    authSection.style.display = "block";
+    userStatus.style.display = "none";
+    welcomeMessage.textContent = "";
+}
+
+
+// check whether a user is already logged in
+async function checkLoginSession() {
+    try {
+        // request the current session from the backend
+        const response = await fetch("/api/auth/session", {
+            credentials: "same-origin"
+        });
+
+        if (!response.ok) {
+            throw new Error("unable to check login session");
+        }
+
+        const result = await response.json();
+
+        // show the correct authentication section
+        if (result.loggedIn && result.user) {
+            showLoggedInUser(result.user);
+        } else {
+            showLoggedOutUser();
+        }
+
+    } catch (error) {
+        console.error("error checking login session", error);
+        showLoggedOutUser();
+    }
+}
+
+// check the login session when the page loads
+document.addEventListener("DOMContentLoaded", checkLoginSession);
+
+
+// send authentication requests to the backend
+async function sendAuthRequest(url, data) {
+    const response = await fetch(url, {
+        method: "POST",
+        headers: {
+            "Content-Type": "application/json"
+        },
+        credentials: "same-origin",
+        body: JSON.stringify(data)
+    });
+
+    const result = await response.json().catch(() => ({}));
+
+    if (!response.ok) {
+        throw new Error(result.error || "Authentication failed");
+    }
+
+    return result;
+}
+
+// log in an existing user
+loginForm.addEventListener("submit", async function(event) {
+    event.preventDefault();
+
+    const email = document.getElementById("loginEmail").value.trim();
+    const password = document.getElementById("loginPassword").value;
+
+    try {
+        const result = await sendAuthRequest("/api/auth/login", {
+            email,
+            password
+        });
+
+        showLoggedInUser(result.user);
+        loginForm.reset();
+    } catch (error) {
+        authMessage.textContent = error.message;
+    }
+});
+
+// register a new user
+signupForm.addEventListener("submit", async function(event) {
+    event.preventDefault();
+
+    const username = document.getElementById("signupUsername").value.trim();
+    const email = document.getElementById("signupEmail").value.trim();
+    const password = document.getElementById("signupPassword").value;
+
+    try {
+        const result = await sendAuthRequest("/api/auth/register", {
+            username,
+            email,
+            password
+        });
+
+        showLoggedInUser(result.user);
+        signupForm.reset();
+    } catch (error) {
+        authMessage.textContent = error.message;
+    }
+});
+
+// log out the current user
+document.getElementById("logoutBtn").addEventListener("click", async function() {
+    try {
+        const response = await fetch("/api/auth/logout", {
+            method: "POST",
+            credentials: "same-origin"
+        });
+
+        if (!response.ok) {
+            throw new Error("Unable to log out");
+        }
+
+        showLoggedOutUser();
+    } catch (error) {
+        alert(error.message);
+    }
+});
+
