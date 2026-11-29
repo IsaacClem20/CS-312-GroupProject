@@ -319,6 +319,130 @@
                     <p><strong>Steps:</strong> <span id="modalRecipeSteps"></span></p>
                     <p><strong>Category:</strong> <span id="modalRecipeCategory"></span></p>
                     <p><strong>Time:</strong> <span id="modalRecipeTime"></span></p>
+                    
+                    
+                    <!-- Recipe rating section -->
+                    <hr>
+
+                    <div id="recipeRatingSection">
+
+                        <h5>Recipe Rating</h5>
+
+                        <p id="modalRecipeRating"
+                        class="recipe-rating"></p>
+
+                        <!-- Rating controls for authenticated users -->
+                        <div id="ratingControls" style="display: none;">
+
+                            <p class="mb-1">Your rating:</p>
+
+                            <div id="ratingStars"
+                                class="rating-stars"
+                                role="group"
+                                aria-label="Rate this recipe">
+
+                                <button type="button" data-rating="1"
+                                        aria-label="1 star" aria-pressed="false">☆</button>
+                                <button type="button" data-rating="2"
+                                        aria-label="2 stars" aria-pressed="false">☆</button>
+                                <button type="button" data-rating="3"
+                                        aria-label="3 stars" aria-pressed="false">☆</button>
+                                <button type="button" data-rating="4"
+                                        aria-label="4 stars" aria-pressed="false">☆</button>
+                                <button type="button" data-rating="5"
+                                        aria-label="5 stars" aria-pressed="false">☆</button>
+
+                            </div>
+
+                            <button type="button"
+                                    id="submitRatingBtn"
+                                    class="btn btn-primary mt-2"
+                                    disabled>
+                                Submit Rating
+                            </button>
+
+                        </div>
+
+                        <!-- Message for users who are not logged in -->
+                        <p id="ratingLoginMessage"
+                        class="text-muted"
+                        style="display: none;">
+                            Please log in to rate this recipe.
+                        </p>
+
+                        <p id="ratingMessage"
+                        class="mt-2"
+                        role="status"></p>
+
+                    </div>
+
+
+                    <!-- Recipe comment section -->
+                    <hr>
+
+                    <div id="recipeCommentSection">
+
+                        <h5>
+                            Comments (<span id="commentCount">0</span>)
+                        </h5>
+
+                        <!-- Existing comments -->
+                        <div id="recipeCommentsList" class="mb-3">
+                            <p class="text-muted">Loading comments...</p>
+                        </div>
+
+                        <!-- Comment form for authenticated users -->
+                        <form id="commentForm" style="display: none;">
+
+                            <label for="commentInput" class="form-label">
+                                Leave a comment
+                            </label>
+
+                            <textarea
+                                id="commentInput"
+                                class="form-control"
+                                rows="3"
+                                maxlength="2000"
+                                placeholder="Share your thoughts about this recipe..."
+                                required
+                            ></textarea>
+
+                            <div class="mt-2">
+
+                                <button
+                                    type="submit"
+                                    id="submitCommentBtn"
+                                    class="btn btn-primary">
+                                    Post Comment
+                                </button>
+
+                                <button
+                                    type="button"
+                                    id="cancelCommentEditBtn"
+                                    class="btn btn-secondary"
+                                    style="display: none;">
+                                    Cancel
+                                </button>
+
+                            </div>
+
+                        </form>
+
+                        <!-- Message for guests -->
+                        <p id="commentLoginMessage"
+                        class="text-muted"
+                        style="display: none;">
+                            Please log in to leave a comment.
+                        </p>
+
+                        <!-- Success and error messages -->
+                        <p id="commentMessage"
+                        class="mt-2"
+                        role="status"></p>
+
+                    </div>
+
+
                 </div>
 
                 <!-- modal footer -->

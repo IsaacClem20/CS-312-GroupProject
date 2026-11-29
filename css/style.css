@@ -87,3 +87,108 @@ h1 {
     transition: background-color 0.3s ease, transform 0.3s ease; 
 }
 
+
+/* ==========================================
+   Recipe Rating System
+   ========================================== */
+
+.recipe-rating {
+    color: #d99a19;
+    font-weight: 600;
+}
+
+.rating-stars {
+    display: flex;
+    gap: 5px;
+    align-items: center;
+}
+
+.rating-stars button {
+    background: transparent;
+    border: none;
+    padding: 0 3px;
+    font-size: 2rem;
+    line-height: 1.2;
+    color: #b0b0b0;
+    cursor: pointer;
+    transition: color 0.15s, transform 0.15s;
+}
+
+.rating-stars button.selected {
+    color: #d99a19;
+}
+
+.rating-stars button:hover:not(:disabled) {
+    color: #d99a19;
+    transform: scale(1.15);
+}
+
+.rating-stars button:focus-visible {
+    outline: 2px solid #0d6efd;
+    border-radius: 4px;
+}
+
+.rating-stars button:disabled {
+    cursor: default;
+    opacity: 0.7;
+}
+
+#ratingMessage {
+    font-size: 0.9rem;
+}
+
+
+/* ==========================================
+   Recipe Comment System
+   ========================================== */
+
+.recipe-comment {
+    border: 1px solid #dee2e6;
+    border-radius: 8px;
+    padding: 12px;
+    margin-bottom: 12px;
+}
+
+.comment-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 8px;
+}
+
+.comment-username {
+    font-weight: 600;
+}
+
+.comment-date {
+    font-size: 0.8rem;
+    color: #6c757d;
+}
+
+.comment-text {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    margin-bottom: 8px;
+}
+
+.comment-actions {
+    display: flex;
+    gap: 8px;
+}
+
+#recipeCommentsList {
+    max-height: 350px;
+    overflow-y: auto;
+    padding-right: 5px;
+}
+
+#commentInput {
+    resize: vertical;
+    min-height: 80px;
+}
+
+#commentMessage {
+    font-size: 0.9rem;
+}

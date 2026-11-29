@@ -4,6 +4,18 @@ const recipeList = document.getElementById("recipeList");
 const favoritesList = document.getElementById("favoritesList");
 let allRecipes = [];
 
+// Rating system state
+let activeRecipeId = null;
+let selectedRating = 0;
+let ratingViewVersion = 0;
+
+// Comment system state
+let activeCommentRecipeId = null;
+let commentCurrentUser = null;
+let editingCommentId = null;
+let commentViewVersion = 0;
+let commentBusy = false;
+
 // read saved favorite recipe ids
 function getFavoriteIds() {
     try {
@@ -34,7 +46,9 @@ async function loadRecipes() {
             difficulty: recipe.difficulty,
             image: recipe.image_path,
             dateAdded: recipe.created_at,
-            username: recipe.username
+            username: recipe.username,
+            averageRating: Number(recipe.average_rating) || 0,
+            ratingCount: Number(recipe.rating_count) || 0
         }));
 
         applyFilters();
@@ -81,6 +95,27 @@ function applyFilters() {
     filterAndSort(allRecipes).forEach(recipe => createRecipeCard(recipe, recipeList));
 }
 
+// Format the average rating for display
+function formatRecipeRating(recipe) {
+    if (!recipe.ratingCount) {
+        return "No ratings yet";
+    }
+
+    const average = recipe.averageRating;
+    const filledStars = Math.round(average);
+
+    const stars =
+        "★".repeat(filledStars) +
+        "☆".repeat(5 - filledStars);
+
+    const label = recipe.ratingCount === 1
+        ? "rating"
+        : "ratings";
+
+    return `${stars} ${average.toFixed(1)} (${recipe.ratingCount} ${label})`;
+}
+
+
 // make a recipe card
 function createRecipeCard(recipe, targetContainer) {
     const card = document.createElement("div");
@@ -103,6 +138,18 @@ function createRecipeCard(recipe, targetContainer) {
     title.className = "card-title";
     title.textContent = recipe.name;
     body.appendChild(title);
+
+
+    // Display the recipe's average rating
+    const ratingDisplay = document.createElement("p");
+
+    ratingDisplay.className = recipe.ratingCount > 0
+        ? "card-text recipe-rating"
+        : "card-text text-muted";
+
+    ratingDisplay.textContent = formatRecipeRating(recipe);
+
+    body.appendChild(ratingDisplay);
 
     // use text content for database values
     const category = document.createElement("p");
@@ -159,15 +206,765 @@ function createRecipeCard(recipe, targetContainer) {
     targetContainer.appendChild(card);
 }
 
-// show recipe details in the bootstrap modal
-function showRecipeDetailsInModal(recipe) {
-    document.getElementById("modalRecipeName").textContent = recipe.name;
-    document.getElementById("modalRecipeIngredients").textContent = recipe.ingredients;
-    document.getElementById("modalRecipeSteps").textContent = recipe.steps;
-    document.getElementById("modalRecipeCategory").textContent = recipe.category;
-    document.getElementById("modalRecipeTime").textContent = recipe.time ? `${recipe.time} minutes` : "N/A";
-    bootstrap.Modal.getOrCreateInstance(document.getElementById("recipeModal")).show();
+
+// Update the appearance of the rating stars
+function updateRatingStars(rating) {
+    document.querySelectorAll("#ratingStars button")
+        .forEach(button => {
+            const value = Number(button.dataset.rating);
+            const selected = value <= rating;
+
+            button.textContent = selected ? "★" : "☆";
+            button.classList.toggle("selected", selected);
+            button.setAttribute(
+                "aria-pressed",
+                String(value === rating)
+            );
+        });
 }
+
+
+// Display a rating success or error message
+function showRatingMessage(message, isError = false) {
+    const element = document.getElementById("ratingMessage");
+
+    element.textContent = message;
+    element.className = isError
+        ? "mt-2 text-danger"
+        : "mt-2 text-success";
+}
+
+
+// Enable or disable the rating buttons
+function setRatingBusy(busy) {
+    document.querySelectorAll("#ratingStars button")
+        .forEach(button => {
+            button.disabled = busy;
+        });
+
+    document.getElementById("submitRatingBtn").disabled =
+        busy || selectedRating === 0;
+}
+
+
+// Prepare the rating section for a recipe
+async function loadRatingSection(recipe) {
+    const version = ++ratingViewVersion;
+
+    activeRecipeId = recipe.id;
+    selectedRating = 0;
+
+    const controls = document.getElementById("ratingControls");
+    const loginMessage = document.getElementById("ratingLoginMessage");
+
+    document.getElementById("modalRecipeRating").textContent =
+        formatRecipeRating(recipe);
+
+    controls.style.display = "none";
+    loginMessage.style.display = "none";
+
+    showRatingMessage("");
+    updateRatingStars(0);
+    setRatingBusy(true);
+
+    try {
+        // Check the current authentication session
+        const sessionResponse = await fetch("/api/auth/session", {
+            credentials: "same-origin"
+        });
+
+        if (!sessionResponse.ok) {
+            throw new Error("Unable to check login session.");
+        }
+
+        const session = await sessionResponse.json();
+
+        if (version !== ratingViewVersion) return;
+
+        // Guests can view ratings but cannot submit them
+        if (!session.loggedIn || !session.user) {
+            loginMessage.style.display = "block";
+            return;
+        }
+
+        // Retrieve the ratings for this recipe
+        const response = await fetch(`/api/ratings/${recipe.id}`);
+
+        if (!response.ok) {
+            throw new Error("Unable to retrieve ratings.");
+        }
+
+        const ratings = await response.json();
+
+        if (version !== ratingViewVersion) return;
+
+        // Find the current user's existing rating
+        const existingRating = ratings.find(rating =>
+            Number(rating.user_id) === Number(session.user.user_id)
+        );
+
+        if (existingRating) {
+            selectedRating = Number(existingRating.rating);
+        }
+
+        updateRatingStars(selectedRating);
+
+        document.getElementById("submitRatingBtn").textContent =
+            existingRating ? "Update Rating" : "Submit Rating";
+
+        controls.style.display = "block";
+        setRatingBusy(false);
+
+    } catch (error) {
+        if (version === ratingViewVersion) {
+            showRatingMessage(error.message, true);
+        }
+    }
+}
+
+
+// Handle clicking an individual rating star
+document.querySelectorAll("#ratingStars button")
+    .forEach(button => {
+        button.addEventListener("click", () => {
+            selectedRating = Number(button.dataset.rating);
+
+            updateRatingStars(selectedRating);
+
+            document.getElementById("submitRatingBtn").disabled = false;
+
+            showRatingMessage("");
+        });
+    });
+
+
+// Submit or update the selected rating
+document.getElementById("submitRatingBtn")
+    .addEventListener("click", async () => {
+
+        if (activeRecipeId === null || selectedRating === 0) {
+            return;
+        }
+
+        const recipeId = activeRecipeId;
+        const version = ratingViewVersion;
+        const rating = selectedRating;
+
+        setRatingBusy(true);
+        showRatingMessage("");
+
+        try {
+            const response = await fetch(
+                `/api/ratings/${recipeId}`,
+                {
+                    method: "POST",
+                    credentials: "same-origin",
+                    headers: {
+                        "Content-Type": "application/json"
+                    },
+                    body: JSON.stringify({ rating })
+                }
+            );
+
+            const result = await response.json();
+
+            if (!response.ok) {
+                if (response.status === 401) {
+                    throw new Error("Please log in to rate recipes.");
+                }
+
+                throw new Error(
+                    result.error || "Unable to save rating."
+                );
+            }
+
+            // Refresh the recipe cards with the new average
+            await loadRecipes();
+
+            // Retrieve the updated recipe
+            const updatedRecipe = allRecipes.find(recipe =>
+                Number(recipe.id) === Number(recipeId)
+            );
+
+            // Only update the modal if it is still showing this recipe
+            if (version !== ratingViewVersion) return;
+
+            if (updatedRecipe) {
+                document.getElementById("modalRecipeRating").textContent =
+                    formatRecipeRating(updatedRecipe);
+            }
+
+            document.getElementById("submitRatingBtn").textContent =
+                "Update Rating";
+
+            showRatingMessage("Rating saved successfully!");
+
+        } catch (error) {
+            if (version === ratingViewVersion) {
+                showRatingMessage(error.message, true);
+            }
+        } finally {
+            if (version === ratingViewVersion) {
+                setRatingBusy(false);
+            }
+        }
+    });
+
+
+// Reset rating state when the recipe modal closes
+document.getElementById("recipeModal")
+    .addEventListener("hidden.bs.modal", () => {
+        ratingViewVersion++;
+        activeRecipeId = null;
+        selectedRating = 0;
+    });
+
+
+// Display comment success or error messages
+function showCommentMessage(message, isError = false) {
+    const element = document.getElementById("commentMessage");
+
+    element.textContent = message;
+
+    element.className = isError
+        ? "mt-2 text-danger"
+        : "mt-2 text-success";
+}
+
+
+// Format a comment timestamp
+function formatCommentDate(timestamp) {
+    const date = new Date(timestamp);
+
+    return date.toLocaleString();
+}
+
+
+// Reset the comment submission form
+function resetCommentForm() {
+    editingCommentId = null;
+
+    document.getElementById("commentInput").value = "";
+
+    document.getElementById("submitCommentBtn").textContent =
+        "Post Comment";
+
+    document.getElementById("cancelCommentEditBtn")
+        .style.display = "none";
+}
+
+
+// Prevent duplicate requests
+function setCommentBusy(busy) {
+    commentBusy = busy;
+
+    document.getElementById("commentInput").disabled = busy;
+
+    document.getElementById("submitCommentBtn").disabled = busy;
+
+    document.getElementById("cancelCommentEditBtn").disabled = busy;
+
+    document.querySelectorAll(".comment-actions button")
+        .forEach(button => {
+            button.disabled = busy;
+        });
+}
+
+
+// Create an individual comment element
+function createCommentElement(comment) {
+
+    const container = document.createElement("div");
+    container.className = "recipe-comment";
+
+    // Comment header
+    const header = document.createElement("div");
+    header.className = "comment-header";
+
+    // Username
+    const username = document.createElement("span");
+    username.className = "comment-username";
+    username.textContent = comment.username;
+
+    // Timestamp
+    const date = document.createElement("span");
+    date.className = "comment-date";
+    date.textContent = formatCommentDate(comment.created_at);
+
+    // Indicate if the comment has been edited
+    if (
+        new Date(comment.updated_at).getTime() >
+        new Date(comment.created_at).getTime()
+    ) {
+        date.textContent += " (edited)";
+    }
+
+    header.appendChild(username);
+    header.appendChild(date);
+
+    container.appendChild(header);
+
+    // Comment text
+    const text = document.createElement("p");
+    text.className = "comment-text";
+    text.textContent = comment.comment_text;
+
+    container.appendChild(text);
+
+    // Check whether the logged-in user owns this comment
+    const isOwner = commentCurrentUser &&
+        Number(commentCurrentUser.user_id) ===
+        Number(comment.user_id);
+
+    if (isOwner) {
+
+        const actions = document.createElement("div");
+        actions.className = "comment-actions";
+
+        // Edit button
+        const editButton = document.createElement("button");
+
+        editButton.type = "button";
+        editButton.className = "btn btn-sm btn-outline-primary";
+        editButton.textContent = "Edit";
+        editButton.disabled = commentBusy;
+
+        editButton.addEventListener("click", () => {
+            startCommentEdit(comment);
+        });
+
+        // Delete button
+        const deleteButton = document.createElement("button");
+
+        deleteButton.type = "button";
+        deleteButton.className = "btn btn-sm btn-outline-danger";
+        deleteButton.textContent = "Delete";
+        deleteButton.disabled = commentBusy;
+
+        deleteButton.addEventListener("click", () => {
+            deleteComment(comment.comment_id);
+        });
+
+        actions.appendChild(editButton);
+        actions.appendChild(deleteButton);
+
+        container.appendChild(actions);
+    }
+
+    return container;
+}
+
+
+// Retrieve and display all comments for a recipe
+async function loadComments(recipeId, version = commentViewVersion) {
+
+    const response = await fetch(
+        `/api/comments/${recipeId}`
+    );
+
+    if (!response.ok) {
+        throw new Error("Unable to retrieve comments.");
+    }
+
+    const comments = await response.json();
+
+    // Ignore responses belonging to a previously opened recipe
+    if (version !== commentViewVersion) {
+        return;
+    }
+
+    const commentsList = document.getElementById(
+        "recipeCommentsList"
+    );
+
+    commentsList.replaceChildren();
+
+    // Update the comment count
+    document.getElementById("commentCount").textContent =
+        comments.length;
+
+    // Handle recipes without comments
+    if (comments.length === 0) {
+
+        const emptyMessage = document.createElement("p");
+
+        emptyMessage.className = "text-muted";
+        emptyMessage.textContent =
+            "No comments yet. Be the first to leave one!";
+
+        commentsList.appendChild(emptyMessage);
+
+        return;
+    }
+
+    // Display each comment
+    comments.forEach(comment => {
+
+        commentsList.appendChild(
+            createCommentElement(comment)
+        );
+
+    });
+}
+
+
+// Prepare the comment section when a recipe opens
+async function loadCommentSection(recipe) {
+
+    const version = ++commentViewVersion;
+
+    activeCommentRecipeId = recipe.id;
+    commentCurrentUser = null;
+
+    const commentForm = document.getElementById("commentForm");
+
+    const loginMessage = document.getElementById(
+        "commentLoginMessage"
+    );
+
+    const commentsList = document.getElementById(
+        "recipeCommentsList"
+    );
+
+    // Reset the previous recipe's comment state
+    resetCommentForm();
+    showCommentMessage("");
+    setCommentBusy(false);
+
+    commentForm.style.display = "none";
+    loginMessage.style.display = "none";
+
+    document.getElementById("commentCount").textContent = "0";
+
+    commentsList.textContent = "Loading comments...";
+
+    try {
+        // Check the current authentication session
+        const response = await fetch("/api/auth/session", {
+            credentials: "same-origin"
+        });
+
+        if (!response.ok) {
+            throw new Error("Unable to check login session.");
+        }
+
+        const session = await response.json();
+
+        if (version !== commentViewVersion) return;
+
+        // Determine whether the user is logged in
+        if (session.loggedIn && session.user) {
+
+            commentCurrentUser = session.user;
+
+            commentForm.style.display = "block";
+
+        } else {
+
+            loginMessage.style.display = "block";
+
+        }
+
+    } catch (error) {
+
+        if (version !== commentViewVersion) return;
+
+        showCommentMessage(error.message, true);
+    }
+
+    // Comments are publicly viewable even if login checking fails
+    try {
+
+        await loadComments(recipe.id, version);
+
+    } catch (error) {
+
+        if (version !== commentViewVersion) return;
+
+        commentsList.textContent = "Unable to load comments.";
+
+        showCommentMessage(error.message, true);
+    }
+}
+
+
+// Prepare an existing comment for editing
+function startCommentEdit(comment) {
+
+    if (commentBusy) return;
+
+    editingCommentId = comment.comment_id;
+
+    const input = document.getElementById("commentInput");
+
+    input.value = comment.comment_text;
+
+    document.getElementById("submitCommentBtn").textContent =
+        "Save Changes";
+
+    document.getElementById("cancelCommentEditBtn")
+        .style.display = "inline-block";
+
+    showCommentMessage("");
+
+    input.focus();
+}
+
+
+// Submit a new comment or update an existing one
+async function submitComment(event) {
+
+    event.preventDefault();
+
+    if (
+        commentBusy ||
+        activeCommentRecipeId === null ||
+        !commentCurrentUser
+    ) {
+        return;
+    }
+
+    const input = document.getElementById("commentInput");
+
+    const commentText = input.value.trim();
+
+    // Validate comment text
+    if (commentText.length === 0 || commentText.length > 2000) {
+
+        showCommentMessage(
+            "Comment must contain 1 to 2000 characters.",
+            true
+        );
+
+        return;
+    }
+
+    const recipeId = activeCommentRecipeId;
+    const version = commentViewVersion;
+
+    const isEditing = editingCommentId !== null;
+
+    // Determine which endpoint to use
+    const url = isEditing
+        ? `/api/comments/${editingCommentId}`
+        : `/api/comments/${recipeId}`;
+
+    const method = isEditing ? "PUT" : "POST";
+
+    setCommentBusy(true);
+    showCommentMessage("");
+
+    let saved = false;
+
+    try {
+
+        const response = await fetch(url, {
+            method: method,
+            credentials: "same-origin",
+            headers: {
+                "Content-Type": "application/json"
+            },
+            body: JSON.stringify({
+                comment_text: commentText
+            })
+        });
+
+        const result = await response.json();
+
+        if (!response.ok) {
+
+            throw new Error(
+                result.error || "Unable to save comment."
+            );
+        }
+
+        saved = true;
+
+        if (version !== commentViewVersion) return;
+
+        // Clear the form after a successful submission
+        resetCommentForm();
+
+        // Refresh the comments list
+        await loadComments(recipeId, version);
+
+        if (version !== commentViewVersion) return;
+
+        showCommentMessage(
+            isEditing
+                ? "Comment updated successfully!"
+                : "Comment posted successfully!"
+        );
+
+    } catch (error) {
+
+        if (version === commentViewVersion) {
+
+            showCommentMessage(
+                saved
+                    ? "Comment saved, but the list could not refresh."
+                    : error.message,
+                true
+            );
+        }
+
+    } finally {
+
+        if (version === commentViewVersion) {
+
+            setCommentBusy(false);
+
+        }
+    }
+}
+
+
+// Delete an existing comment
+async function deleteComment(commentId) {
+
+    if (
+        commentBusy ||
+        activeCommentRecipeId === null ||
+        !commentCurrentUser
+    ) {
+        return;
+    }
+
+    // Ask the user to confirm deletion
+    const confirmed = window.confirm(
+        "Are you sure you want to delete this comment?"
+    );
+
+    if (!confirmed) return;
+
+    const recipeId = activeCommentRecipeId;
+    const version = commentViewVersion;
+
+    setCommentBusy(true);
+    showCommentMessage("");
+
+    let deleted = false;
+
+    try {
+
+        const response = await fetch(
+            `/api/comments/${commentId}`,
+            {
+                method: "DELETE",
+                credentials: "same-origin"
+            }
+        );
+
+        const result = await response.json();
+
+        if (!response.ok) {
+
+            throw new Error(
+                result.error || "Unable to delete comment."
+            );
+        }
+
+        deleted = true;
+
+        if (version !== commentViewVersion) return;
+
+        // Reset the form if this comment was being edited
+        if (editingCommentId === commentId) {
+
+            resetCommentForm();
+
+        }
+
+        // Refresh the remaining comments
+        await loadComments(recipeId, version);
+
+        if (version !== commentViewVersion) return;
+
+        showCommentMessage("Comment deleted successfully!");
+
+    } catch (error) {
+
+        if (version === commentViewVersion) {
+
+            showCommentMessage(
+                deleted
+                    ? "Comment deleted, but the list could not refresh."
+                    : error.message,
+                true
+            );
+
+        }
+
+    } finally {
+
+        if (version === commentViewVersion) {
+
+            setCommentBusy(false);
+
+        }
+    }
+}
+
+
+// Handle comment form submission
+document.getElementById("commentForm")
+    .addEventListener("submit", submitComment);
+
+
+// Cancel editing an existing comment
+document.getElementById("cancelCommentEditBtn")
+    .addEventListener("click", () => {
+
+        resetCommentForm();
+
+        showCommentMessage("");
+
+    });
+
+
+// Reset comment state when the recipe modal closes
+document.getElementById("recipeModal")
+    .addEventListener("hidden.bs.modal", () => {
+
+        commentViewVersion++;
+
+        activeCommentRecipeId = null;
+        commentCurrentUser = null;
+
+        resetCommentForm();
+        setCommentBusy(false);
+        showCommentMessage("");
+
+    });
+
+// Show recipe details in the Bootstrap modal
+function showRecipeDetailsInModal(recipe) {
+    document.getElementById("modalRecipeName").textContent =
+        recipe.name;
+
+    document.getElementById("modalRecipeIngredients").textContent =
+        recipe.ingredients;
+
+    document.getElementById("modalRecipeSteps").textContent =
+        recipe.steps;
+
+    document.getElementById("modalRecipeCategory").textContent =
+        recipe.category;
+
+    document.getElementById("modalRecipeTime").textContent =
+        recipe.time ? `${recipe.time} minutes` : "N/A";
+
+    // Load the rating system for this recipe
+    loadRatingSection(recipe);
+
+    // Load the comment system for this recipe
+    loadCommentSection(recipe);
+
+    bootstrap.Modal.getOrCreateInstance(
+        document.getElementById("recipeModal")
+    ).show();
+}
+
 
 // fill the form with a recipe for editing
 function editRecipe(recipeId) {

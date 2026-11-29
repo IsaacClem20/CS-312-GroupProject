@@ -5,6 +5,8 @@ const authRoutes = require("./routes/auth");
 const requireAuth = require("./middleware/authMiddleware");
 const userRoutes = require("./routes/users");
 const recipeRoutes = require("./routes/recipes");
+const ratingRoutes = require("./routes/ratings");
+const commentRoutes = require("./routes/comments");
 
 // Import PostgreSQL connection pool
 const pool = require("./db/pool");
@@ -81,6 +83,12 @@ app.use("/api/users", userRoutes);
 
 // Recipe management routes
 app.use("/api/recipes", recipeRoutes);
+
+// Recipe rating routes
+app.use("/api/ratings", ratingRoutes);
+
+// Recipe comment routes
+app.use("/api/comments", commentRoutes);
 
 // serve the frontend files
 app.use(express.static("public"));

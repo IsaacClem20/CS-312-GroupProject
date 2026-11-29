@@ -411,10 +411,11 @@ router.delete("/:id", requireAuth, async (req, res) => {
 });
 
 
- // get all recipes from the database
+ 
+// GET /api/recipes
+// Retrieve all recipes with dietary tags and rating information
 router.get("/", async (req, res) => {
     try {
-        // retrieve recipes with usernames and dietary tags
         const result = await pool.query(`
             SELECT
                 recipes.recipe_id,
@@ -429,30 +430,58 @@ router.get("/", async (req, res) => {
                 recipes.image_path,
                 recipes.created_at,
                 users.username,
+
                 COALESCE(
                     ARRAY_AGG(dietary_tags.tag_name)
                     FILTER (WHERE dietary_tags.tag_name IS NOT NULL),
                     ARRAY[]::VARCHAR[]
-                ) AS dietary_tags
+                ) AS dietary_tags,
+
+                COALESCE(
+                    rating_summary.average_rating, 0
+                ) AS average_rating,
+
+                COALESCE(
+                    rating_summary.rating_count, 0
+                ) AS rating_count
+
             FROM recipes
+
             JOIN users
                 ON recipes.user_id = users.user_id
+
             LEFT JOIN recipe_dietary_tags
                 ON recipes.recipe_id = recipe_dietary_tags.recipe_id
+
             LEFT JOIN dietary_tags
                 ON recipe_dietary_tags.tag_id = dietary_tags.tag_id
-            GROUP BY recipes.recipe_id, users.user_id
+
+            LEFT JOIN (
+                SELECT
+                    recipe_id,
+                    ROUND(AVG(rating), 1)::FLOAT AS average_rating,
+                    COUNT(*)::INTEGER AS rating_count
+                FROM ratings
+                GROUP BY recipe_id
+            ) AS rating_summary
+                ON recipes.recipe_id = rating_summary.recipe_id
+
+            GROUP BY
+                recipes.recipe_id,
+                users.user_id,
+                rating_summary.average_rating,
+                rating_summary.rating_count
+
             ORDER BY recipes.created_at DESC
         `);
 
-        // send recipes to the frontend
         res.json(result.rows);
 
     } catch (error) {
-        console.error("error fetching recipes", error);
+        console.error("Error fetching recipes:", error);
 
         res.status(500).json({
-            error: "unable to retrieve recipes"
+            error: "Unable to retrieve recipes."
         });
     }
 });
