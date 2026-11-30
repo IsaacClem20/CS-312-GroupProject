@@ -126,5 +126,44 @@ router.put("/me", requireAuth, async (req, res) => {
     }
 });
 
+// retrieve statistics for the logged in user
+router.get("/stats", requireAuth, async (req, res) => {
+    try {
+        const userId = req.session.user.user_id;
+
+        const result = await pool.query(
+            `SELECT
+                username,
+                email,
+                created_at,
+                (SELECT COUNT(*) FROM recipes
+                    WHERE user_id = $1)::int AS recipes_posted,
+                (SELECT COUNT(*) FROM ratings
+                    WHERE user_id = $1)::int AS ratings_given,
+                (SELECT COUNT(*) FROM comments
+                    WHERE user_id = $1)::int AS comments_posted,
+                (SELECT COUNT(*) FROM saved_recipes
+                    WHERE user_id = $1)::int AS saved_recipes,
+                (SELECT COUNT(*) FROM collections
+                    WHERE user_id = $1)::int AS collections_created
+             FROM users
+             WHERE user_id = $1`,
+            [userId]
+        );
+
+        if (result.rowCount === 0) {
+            return res.status(404).json({
+                error: "User not found."
+            });
+        }
+
+        res.json(result.rows[0]);
+    } catch (error) {
+        console.error("Error retrieving user statistics:", error);
+        res.status(500).json({
+            error: "Unable to retrieve user statistics."
+        });
+    }
+});
 
 module.exports = router;

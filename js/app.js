@@ -3,6 +3,11 @@ const recipeForm = document.getElementById("recipeForm");
 const recipeList = document.getElementById("recipeList");
 const favoritesList = document.getElementById("favoritesList");
 let allRecipes = [];
+let favoriteIds = [];
+let allCollections = [];
+let currentUser = null;
+let accountVersion = 0;
+let favoriteBusy = false;
 
 // Rating system state
 let activeRecipeId = null;
@@ -16,14 +21,9 @@ let editingCommentId = null;
 let commentViewVersion = 0;
 let commentBusy = false;
 
-// read saved favorite recipe ids
+// retrieve the current users saved recipe ids
 function getFavoriteIds() {
-    try {
-        const saved = JSON.parse(localStorage.getItem("favoriteRecipeIds"));
-        return Array.isArray(saved) ? saved.map(Number).filter(Number.isInteger) : [];
-    } catch (error) {
-        return [];
-    }
+    return favoriteIds;
 }
 
 // load recipes from postgresql
@@ -53,7 +53,12 @@ async function loadRecipes() {
 
         applyFilters();
         displayFavorites();
+        displayCollections();
         updateDashboard();
+
+        if (currentUser) {
+            await refreshUserData();
+        }
     } catch (error) {
         console.error("error loading recipes", error);
         alert("Unable to load recipes from the database.");
@@ -65,9 +70,19 @@ function filterAndSort(recipes) {
     const search = document.getElementById("searchBar").value.trim().toLowerCase();
     const category = document.getElementById("categoryFilter").value;
     const sort = document.getElementById("sortCriteria").value;
+    const minimumRating = Number(document.getElementById("ratingFilter").value);
 
     const filtered = recipes.filter(recipe => {
-        const matchesSearch = recipe.name.toLowerCase().includes(search);
+
+        // search by name ingredients or cuisine
+        const matchesSearch = [
+            recipe.name,
+            recipe.ingredients,
+            recipe.cuisine
+        ].some(value =>
+            String(value || "").toLowerCase().includes(search)
+        );
+
         const dietaryFilters = ["Vegan", "Low-Carb"];
 
         const matchesCategory = !category ||
@@ -76,16 +91,32 @@ function filterAndSort(recipes) {
                     tag.toLowerCase() === category.toLowerCase()
                 )
                 : recipe.category === category);
-                return matchesSearch && matchesCategory;
-            });
 
+        // filter recipes by their average rating
+        const matchesRating = recipe.averageRating >= minimumRating;
+
+        return matchesSearch && matchesCategory && matchesRating;
+    });
+
+    // sort recipes based on the selected option
     if (sort === "time") {
         filtered.sort((a, b) => Number(a.time) - Number(b.time));
+
     } else if (sort === "alphabetical") {
         filtered.sort((a, b) => a.name.localeCompare(b.name));
+
     } else if (sort === "dateAdded") {
-        filtered.sort((a, b) => new Date(b.dateAdded) - new Date(a.dateAdded));
+        filtered.sort((a, b) =>
+            new Date(b.dateAdded) - new Date(a.dateAdded)
+        );
+
+    } else if (sort === "rating") {
+        filtered.sort((a, b) =>
+            b.averageRating - a.averageRating ||
+            b.ratingCount - a.ratingCount
+        );
     }
+
     return filtered;
 }
 
@@ -193,15 +224,37 @@ function createRecipeCard(recipe, targetContainer) {
     deleteButton.onclick = () => deleteRecipe(recipe.id);
     body.appendChild(deleteButton);
 
-    if (targetContainer === recipeList) {
+   // allow logged in users to bookmark recipes
+    if (currentUser) {
         const favoriteButton = document.createElement("button");
         const isFavorite = getFavoriteIds().includes(Number(recipe.id));
-        favoriteButton.className = `btn mb-2 ${isFavorite ? "btn-warning" : "btn-outline-warning"}`;
-        favoriteButton.textContent = isFavorite ? "Unfavorite" : "Favorite";
-        favoriteButton.onclick = () => toggleFavoriteStatus(recipe.id);
-        body.appendChild(favoriteButton);
-    }
 
+        favoriteButton.className = isFavorite
+            ? "btn btn-warning me-2 mb-2"
+            : "btn btn-outline-warning me-2 mb-2";
+
+        favoriteButton.textContent = isFavorite
+            ? "Remove Bookmark"
+            : "Bookmark";
+
+        favoriteButton.disabled = favoriteBusy;
+
+        favoriteButton.onclick = () => toggleFavoriteStatus(recipe.id);
+
+        body.appendChild(favoriteButton);
+
+        // allow saved recipes to be added to collections
+        if (isFavorite) {
+            const collectionButton = document.createElement("button");
+
+            collectionButton.className = "btn btn-outline-success mb-2";
+            collectionButton.textContent = "Add to Collection";
+
+            collectionButton.onclick = () => addRecipeToCollection(recipe.id);
+
+            body.appendChild(collectionButton);
+        }
+    }
     card.appendChild(body);
     targetContainer.appendChild(card);
 }
@@ -676,6 +729,7 @@ async function loadCommentSection(recipe) {
     try {
 
         await loadComments(recipe.id, version);
+        await refreshUserData();
 
     } catch (error) {
 
@@ -877,6 +931,7 @@ async function deleteComment(commentId) {
 
         // Refresh the remaining comments
         await loadComments(recipeId, version);
+        await refreshUserData(); 
 
         if (version !== commentViewVersion) return;
 
@@ -1020,6 +1075,7 @@ async function deleteRecipe(recipeId) {
         const ids = getFavoriteIds().filter(id => id !== Number(recipeId));
         localStorage.setItem("favoriteRecipeIds", JSON.stringify(ids));
         await loadRecipes();
+        await refreshUserData();
         alert("Recipe deleted successfully!");
     } catch (error) {
         alert(error.message);
@@ -1084,15 +1140,36 @@ recipeForm.addEventListener("submit", async function(event) {
     }
 });
 
-// save favorites in this browser for now
-function toggleFavoriteStatus(recipeId) {
+// save or remove a bookmark from the database
+async function toggleFavoriteStatus(recipeId) {
+    if (!currentUser || favoriteBusy) return;
+
+    const version = accountVersion;
     const id = Number(recipeId);
-    const ids = getFavoriteIds();
-    const updated = ids.includes(id) ? ids.filter(item => item !== id) : [...ids, id];
-    localStorage.setItem("favoriteRecipeIds", JSON.stringify(updated));
+    const isFavorite = favoriteIds.includes(id);
+
+    favoriteBusy = true;
     applyFilters();
     displayFavorites();
-    updateDashboard();
+
+    try {
+        await userDataRequest(
+            `/api/saved-recipes/${id}`,
+            isFavorite ? "DELETE" : "POST"
+        );
+
+        if (version === accountVersion) {
+            await refreshUserData();
+        }
+
+    } catch (error) {
+        alert(error.message);
+
+    } finally {
+        favoriteBusy = false;
+        applyFilters();
+        displayFavorites();
+    }
 }
 
 // display favorite recipes from the current database list
@@ -1127,7 +1204,7 @@ function updateDashboard() {
 }
 
 // update both lists when search filter or sorting changes
-["searchBar", "categoryFilter", "sortCriteria"].forEach(id => {
+["searchBar", "categoryFilter", "sortCriteria", "ratingFilter"].forEach(id => {
     const element = document.getElementById(id);
     element.addEventListener(id === "searchBar" ? "input" : "change", () => {
         applyFilters();
@@ -1148,47 +1225,6 @@ toggleFormButton.addEventListener("click", () => {
         delete recipeForm.dataset.editingId;
     }
 });
-
-// show the login form or the logged in user
-function showLoginState(user) {
-    document.getElementById("loginForm").classList.toggle("d-none", Boolean(user));
-    document.getElementById("loggedInBar").classList.toggle("d-none", !user);
-    document.getElementById("loggedInUser").textContent = user ? user.username : "";
-}
-
-// check if the user is already logged in
-async function checkLogin() {
-    const response = await fetch("/api/protected-test", { credentials: "same-origin" });
-    showLoginState(response.ok ? (await response.json()).user : null);
-}
-
-// log in with email and password
-document.getElementById("loginForm").addEventListener("submit", async event => {
-    event.preventDefault();
-    const response = await fetch("/api/auth/login", {
-        method: "POST",
-        credentials: "same-origin",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-            email: document.getElementById("loginEmail").value,
-            password: document.getElementById("loginPassword").value
-        })
-    });
-    const result = await response.json().catch(() => ({}));
-    if (!response.ok) return alert(result.error || "Login failed.");
-    event.target.reset();
-    showLoginState(result.user);
-});
-
-// log out the current user
-document.getElementById("logoutBtn").addEventListener("click", async () => {
-    await fetch("/api/auth/logout", { method: "POST", credentials: "same-origin" });
-    showLoginState(null);
-});
-
-// load recipes when the page is ready
-document.addEventListener("DOMContentLoaded", loadRecipes);
-document.addEventListener("DOMContentLoaded", checkLogin);
 
 
 // get the authentication elements
@@ -1217,16 +1253,51 @@ document.getElementById("showLoginBtn").addEventListener("click", function() {
 
 // update the page after logging in
 function showLoggedInUser(user) {
+    accountVersion++;
+    currentUser = user;
+    favoriteIds = [];
+    allCollections = [];
+
     authSection.style.display = "none";
     userStatus.style.display = "block";
     welcomeMessage.textContent = "Welcome, " + user.username + "!";
+
+    document.getElementById("profileSection").style.display = "none";
+    document.getElementById("savedRecipesSection").style.display = "block";
+    document.getElementById("collectionsSection").style.display = "block";
+
+    document.getElementById("collectionMessage").textContent = "";
+
+    applyFilters();
+    displayFavorites();
+    displayCollections();
+    updateDashboard();
+
+    refreshUserData();
 }
 
 // update the page after logging out
 function showLoggedOutUser() {
+    accountVersion++;
+    currentUser = null;
+    favoriteIds = [];
+    allCollections = [];
+
     authSection.style.display = "block";
     userStatus.style.display = "none";
     welcomeMessage.textContent = "";
+
+    document.getElementById("profileSection").style.display = "none";
+    document.getElementById("savedRecipesSection").style.display = "none";
+    document.getElementById("collectionsSection").style.display = "none";
+
+    document.getElementById("collectionMessage").textContent = "";
+    document.getElementById("collectionForm").reset();
+
+    applyFilters();
+    displayFavorites();
+    displayCollections();
+    updateDashboard();
 }
 
 
@@ -1340,4 +1411,335 @@ document.getElementById("logoutBtn").addEventListener("click", async function() 
         alert(error.message);
     }
 });
+
+// ==========================================
+// saved recipes collections and user profile
+// ==========================================
+
+// send requests for account specific features
+async function userDataRequest(url, method = "GET", data) {
+    const options = {
+        method,
+        credentials: "same-origin",
+        headers: {
+            "Content-Type": "application/json"
+        }
+    };
+
+    if (data !== undefined) {
+        options.body = JSON.stringify(data);
+    }
+
+    const response = await fetch(url, options);
+    const result = await response.json().catch(() => ({}));
+
+    if (!response.ok) {
+        throw new Error(result.error || "Request failed.");
+    }
+
+    return result;
+}
+
+// refresh the current users saved recipes and collections
+async function refreshUserData() {
+    if (!currentUser) return;
+
+    const version = accountVersion;
+
+    try {
+        const [saved, collections, stats] = await Promise.all([
+            userDataRequest("/api/saved-recipes"),
+            userDataRequest("/api/collections"),
+            userDataRequest("/api/users/stats")
+        ]);
+
+        // ignore responses from a previous login session
+        if (version !== accountVersion) return;
+
+        favoriteIds = saved.map(Number);
+        allCollections = collections;
+
+        applyFilters();
+        displayFavorites();
+        displayCollections();
+        displayUserProfile(stats);
+        updateDashboard();
+
+    } catch (error) {
+        if (version === accountVersion) {
+            showCollectionMessage(error.message, true);
+            console.error("Error loading user data:", error);
+        }
+    }
+}
+
+// display user profile information and activity
+function displayUserProfile(stats) {
+    if (!currentUser) return;
+
+    document.getElementById("profileUsername").textContent =
+        stats.username;
+
+    document.getElementById("profileEmail").textContent =
+        stats.email;
+
+    document.getElementById("profileJoined").textContent =
+        new Date(stats.created_at).toLocaleDateString();
+
+    document.getElementById("profileRecipes").textContent =
+        stats.recipes_posted;
+
+    document.getElementById("profileRatings").textContent =
+        stats.ratings_given;
+
+    document.getElementById("profileComments").textContent =
+        stats.comments_posted;
+
+    document.getElementById("profileSaved").textContent =
+        stats.saved_recipes;
+
+    document.getElementById("profileCollections").textContent =
+        stats.collections_created;
+
+    document.getElementById("profileSection").style.display = "block";
+}
+
+// display collection success or error messages
+function showCollectionMessage(message, isError = false) {
+    const element = document.getElementById("collectionMessage");
+
+    element.textContent = message;
+
+    element.className = isError
+        ? "text-danger"
+        : "text-success";
+}
+
+// display all collections belonging to the current user
+function displayCollections() {
+    const container = document.getElementById("collectionsList");
+
+    container.replaceChildren();
+
+    if (!currentUser) return;
+
+    if (allCollections.length === 0) {
+        container.textContent = "No collections yet.";
+        return;
+    }
+
+    allCollections.forEach(collection => {
+        const card = document.createElement("div");
+        card.className = "border rounded p-3 mb-3";
+
+        const title = document.createElement("h4");
+        title.textContent = collection.name;
+        card.appendChild(title);
+
+        const count = document.createElement("p");
+        count.className = "text-muted";
+        count.textContent = `${collection.recipe_ids.length} saved recipes`;
+        card.appendChild(count);
+
+        // display the recipes inside the collection
+        const list = document.createElement("ul");
+        list.className = "list-group mb-3";
+
+        collection.recipe_ids.forEach(recipeId => {
+            const recipe = allRecipes.find(item =>
+                Number(item.id) === Number(recipeId)
+            );
+
+            if (!recipe) return;
+
+            const item = document.createElement("li");
+
+            item.className =
+                "list-group-item d-flex justify-content-between align-items-center";
+
+            const name = document.createElement("span");
+            name.textContent = recipe.name;
+
+            const actions = document.createElement("div");
+
+            const viewButton = document.createElement("button");
+            viewButton.className = "btn btn-sm btn-primary me-2";
+            viewButton.textContent = "View";
+            viewButton.onclick = () => showRecipeDetailsInModal(recipe);
+
+            const removeButton = document.createElement("button");
+            removeButton.className = "btn btn-sm btn-outline-danger";
+            removeButton.textContent = "Remove";
+
+            removeButton.onclick = () =>
+                removeRecipeFromCollection(
+                    collection.collection_id,
+                    recipe.id
+                );
+
+            actions.appendChild(viewButton);
+            actions.appendChild(removeButton);
+
+            item.appendChild(name);
+            item.appendChild(actions);
+            list.appendChild(item);
+        });
+
+        card.appendChild(list);
+
+        // allow the user to delete a collection
+        const deleteButton = document.createElement("button");
+
+        deleteButton.className = "btn btn-danger btn-sm";
+        deleteButton.textContent = "Delete Collection";
+
+        deleteButton.onclick = () =>
+            deleteCollection(collection.collection_id);
+
+        card.appendChild(deleteButton);
+        container.appendChild(card);
+    });
+}
+
+// create a new collection
+document.getElementById("collectionForm")
+    .addEventListener("submit", async event => {
+
+        event.preventDefault();
+
+        if (!currentUser) return;
+
+        const version = accountVersion;
+        const input = document.getElementById("collectionName");
+        const name = input.value.trim();
+
+        if (!name) {
+            showCollectionMessage("Enter a collection name.", true);
+            return;
+        }
+
+        try {
+            await userDataRequest("/api/collections", "POST", {
+                name
+            });
+
+            if (version !== accountVersion) return;
+
+            input.value = "";
+
+            showCollectionMessage("Collection created successfully.");
+
+            await refreshUserData();
+
+        } catch (error) {
+            if (version === accountVersion) {
+                showCollectionMessage(error.message, true);
+            }
+        }
+    });
+
+// add a bookmarked recipe to a collection
+async function addRecipeToCollection(recipeId) {
+    if (!currentUser) return;
+
+    if (allCollections.length === 0) {
+        alert("Create a collection first.");
+        document.getElementById("collectionName").focus();
+        return;
+    }
+
+    const version = accountVersion;
+
+    // display the available collections
+    const options = allCollections.map((collection, index) =>
+        `${index + 1}. ${collection.name}`
+    ).join("\n");
+
+    const selection = prompt(
+        "Enter the number of the collection:\n\n" + options
+    );
+
+    if (selection === null) return;
+
+    const index = Number(selection) - 1;
+
+    if (!Number.isInteger(index) ||
+        index < 0 ||
+        index >= allCollections.length) {
+
+        alert("Invalid collection selection.");
+        return;
+    }
+
+    const collectionId = allCollections[index].collection_id;
+
+    try {
+        await userDataRequest(
+            `/api/collections/${collectionId}/recipes/${recipeId}`,
+            "POST"
+        );
+
+        if (version !== accountVersion) return;
+
+        showCollectionMessage("Recipe added to collection.");
+
+        await refreshUserData();
+
+    } catch (error) {
+        alert(error.message);
+    }
+}
+
+// remove a recipe from a collection
+async function removeRecipeFromCollection(collectionId, recipeId) {
+    if (!currentUser) return;
+
+    const version = accountVersion;
+
+    try {
+        await userDataRequest(
+            `/api/collections/${collectionId}/recipes/${recipeId}`,
+            "DELETE"
+        );
+
+        if (version !== accountVersion) return;
+
+        showCollectionMessage("Recipe removed from collection.");
+
+        await refreshUserData();
+
+    } catch (error) {
+        showCollectionMessage(error.message, true);
+    }
+}
+
+// delete an existing collection
+async function deleteCollection(collectionId) {
+    if (!currentUser) return;
+
+    if (!confirm("Are you sure you want to delete this collection?")) {
+        return;
+    }
+
+    const version = accountVersion;
+
+    try {
+        await userDataRequest(
+            `/api/collections/${collectionId}`,
+            "DELETE"
+        );
+
+        if (version !== accountVersion) return;
+
+        showCollectionMessage("Collection deleted successfully.");
+
+        await refreshUserData();
+
+    } catch (error) {
+        showCollectionMessage(error.message, true);
+    }
+}
+
+// load recipes and check authentication when the page opens
+document.addEventListener("DOMContentLoaded", loadRecipes);
 
