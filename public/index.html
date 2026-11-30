@@ -88,27 +88,16 @@
             </div>
         </div>
 
-
-        <!-- login form shown when logged out -->
-        <form id="loginForm" class="d-flex gap-2 mb-3">
-            <input type="email" id="loginEmail" class="form-control" placeholder="Email" required>
-            <input type="password" id="loginPassword" class="form-control" placeholder="Password" required>
-            <button type="submit" class="btn btn-success">Login</button>
-        </form>
-
-        <!-- logged in user and logout button -->
-        <div id="loggedInBar" class="mb-3 d-none">
-            Logged in as <strong id="loggedInUser"></strong>
-            <button type="button" id="logoutBtn" class="btn btn-outline-secondary btn-sm ms-2">Logout</button>
-        </div>
-
         <!-- search filter and sort section -->
-        <div class="row mb-3">
-            <div class="col-md-4">
-                <input type="text" id="searchBar" class="form-control" placeholder="Search Recipes...">
+        <div class="row mb-3 g-2">
+
+            <div class="col-md-3">
+                <input type="text" id="searchBar"
+                    class="form-control"
+                    placeholder="Search name, ingredients, cuisine...">
             </div>
 
-            <div class="col-md-4">
+            <div class="col-md-3">
                 <select id="categoryFilter" class="form-select">
                     <option value="">All Categories</option>
                     <option value="Breakfast">Breakfast</option>
@@ -120,12 +109,87 @@
                 </select>
             </div>
 
-            <div class="col-md-4 text-end">
+            <div class="col-md-3">
                 <select id="sortCriteria" class="form-select">
                     <option value="time">Sort by Cooking Time</option>
                     <option value="alphabetical">Sort Alphabetically</option>
-                    <option value="dateAdded">Sort by Date Added</option>
+                    <option value="dateAdded">Newest First</option>
+                    <option value="rating">Highest Rated</option>
                 </select>
+            </div>
+
+            <div class="col-md-3">
+                <select id="ratingFilter" class="form-select">
+                    <option value="0">All Ratings</option>
+                    <option value="3">3 Stars and Above</option>
+                    <option value="4">4 Stars and Above</option>
+                    <option value="5">5 Stars</option>
+                </select>
+            </div>
+
+        </div>
+
+
+        <!-- user profile and activity statistics -->
+        <div id="profileSection" class="card mb-4" style="display: none;">
+            <div class="card-body">
+
+                <h2>My Profile</h2>
+
+                <p><strong>Username:</strong>
+                    <span id="profileUsername"></span>
+                </p>
+
+                <p><strong>Email:</strong>
+                    <span id="profileEmail"></span>
+                </p>
+
+                <p><strong>Member Since:</strong>
+                    <span id="profileJoined"></span>
+                </p>
+
+                <hr>
+
+                <h5>My Activity</h5>
+
+                <div class="row g-2 text-center">
+
+                    <div class="col">
+                        <div class="border rounded p-3">
+                            <h4 id="profileRecipes">0</h4>
+                            <p>Recipes Posted</p>
+                        </div>
+                    </div>
+
+                    <div class="col">
+                        <div class="border rounded p-3">
+                            <h4 id="profileRatings">0</h4>
+                            <p>Ratings Given</p>
+                        </div>
+                    </div>
+
+                    <div class="col">
+                        <div class="border rounded p-3">
+                            <h4 id="profileComments">0</h4>
+                            <p>Comments Posted</p>
+                        </div>
+                    </div>
+
+                    <div class="col">
+                        <div class="border rounded p-3">
+                            <h4 id="profileSaved">0</h4>
+                            <p>Saved Recipes</p>
+                        </div>
+                    </div>
+
+                    <div class="col">
+                        <div class="border rounded p-3">
+                            <h4 id="profileCollections">0</h4>
+                            <p>Collections</p>
+                        </div>
+                    </div>
+
+                </div>
             </div>
         </div>
 
@@ -296,9 +360,51 @@
         <h2>All Recipes</h2>
         <div class="row" id="recipeList"></div>
 
-        <!-- favorites section -->
-        <h2>Favorites</h2>
-        <div class="row" id="favoritesList"></div>
+        <!-- saved recipes section -->
+        <div id="savedRecipesSection" class="mt-4" style="display: none;">
+
+            <h2>My Saved Recipes</h2>
+
+            <p class="text-muted">
+                Bookmark your favorite recipes to access them later.
+            </p>
+
+            <div class="row" id="favoritesList"></div>
+
+        </div>
+
+        <!-- recipe collections section -->
+        <div id="collectionsSection" class="mt-4 mb-5" style="display: none;">
+
+            <h2>My Collections</h2>
+
+            <p class="text-muted">
+                Organize your saved recipes into personal collections.
+            </p>
+
+            <!-- create a new collection -->
+            <form id="collectionForm" class="d-flex gap-2 mb-3">
+
+                <input type="text"
+                    id="collectionName"
+                    class="form-control"
+                    placeholder="Enter collection name"
+                    maxlength="100"
+                    required>
+
+                <button type="submit" class="btn btn-success">
+                    Create Collection
+                </button>
+
+            </form>
+
+            <!-- display collection messages -->
+            <p id="collectionMessage" role="status"></p>
+
+            <!-- display the users collections -->
+            <div id="collectionsList"></div>
+
+        </div>
     </div>
 
     <!-- modal for recipe details -->
